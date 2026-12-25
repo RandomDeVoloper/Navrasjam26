@@ -20,6 +20,43 @@
 
 ---
 
+## D02 görev çetelesi — madde madde durum
+
+Her madde, iddia değil **ölçüm/denetim** dayanağıyla işaretlendi. Dayanağı olmayan
+hiçbir madde tamamlandı sayılmadı.
+
+| # | Madde | Durum | Dayanak |
+|---|---|---|---|
+| D02.01 | Mevcut proje sistemlerinin korunması | **Tamam** | Third Person karakter, izometrik kamera, kameraya göre WASD, Enhanced Input, animasyonlar, GameMode/PlayerController, su yüzeyi, Git yapılandırması korundu. `IA_Move → Move` bağlantısı derleme sonrası düğüm sayısıyla doğrulandı. Not: **kamera zoom sistemi projede zaten yoktu**, dolayısıyla korunacak bir şey de yoktu. |
+| D02.02 | `BP_Raft` ana sınıfı | **Tamam** | `RaftRoot` → `CameraAnchor`, `TileRoot`, `ModuleRoot`, `PlayerSpawnPoint`. 32 grafik, 22 değişken, 6 dispatcher. |
+| D02.03 | `BP_RaftTile` sınıfı | **Tamam** | `TileMesh` (200×200×25, NoCollision) + `TileCollision` (kutu, BlockAllDynamic) + `ModuleSocket` + 4 bağlantı noktası. 13 değişken. |
+| D02.04 | 3×3 otomatik platform oluşturma | **Tamam** | `GenerateInitialGrid`; PIE'de **9 karo, 9 aktör** (sızıntı yok), `bIsRaftInitialized = true`. |
+| D02.05 | Core Tile sistemi | **Tamam** | `bIsCoreTile` + `CoreCoordinate (0,0)`, ayrı materyal. B testi: core sökme **reddedildi** ("Core tile cannot be removed"). |
+| D02.06 | Grid koordinat sistemi | **Tamam** | `GridCoordinate` (IntPoint), `GetTileAtCoordinate`, `IsCoordinateOccupied`, `GetNeighborCoordinates`, `GetAvailableTileCoordinates`. |
+| D02.07 | Dört yönlü bağlantı noktaları | **Tamam** | `ConnectionNorth/South/East/West`, (±100,0,0) ve (0,±100,0). Komşuluk yalnızca ortogonal — G testi çaprazı reddetti. |
+| D02.08 | Platform ekleme | **Tamam** | `CanAddTile` + `AddTile`. D (geçerli ekleme), E (dolu koordinat), F (uzak), G (yalnızca çapraz) testleri. |
+| D02.09 | Platform çıkarma | **Tamam** | `CanRemoveTile` + `RemoveTile`, havuza geri koyma (`TileReserve`). A, B, C, H, P testleri. |
+| D02.10 | BFS bütünlük algoritması | **Tamam** | `GetConnectedTilesFromCore`. **Gerçek hata bulundu ve düzeltildi** (saf düğümün yeniden değerlendirilmesi; detay aşağıda). C testi: köprü karoyu sökme reddedildi. |
+| D02.11 | Platform işlem kısıtlamaları | **Tamam** | 6 ayrı red gerekçesi, her biri metin olarak dönüyor: core, modül taşıyor, oyuncu üstünde, bütünlük bozulur, dolu koordinat, komşusuz. Ayrıca `MaxTileCount` ve Pawn kanalında engel izi. |
+| D02.12 | Sal istatistikleri | **Tamam** | `TileCount`, `RaftIntegrity`, `GetRaftArea`, `GetRaftBounds`, `RecalculateRaftStats`. Son durumda 9 karo, bütünlük **1.0**. |
+| D02.13 | Event Dispatcher sistemi | **Tamam** | 6 dispatcher'ın **tamamı yayınlanıyor** (grafik taraması): `OnRaftInitialized`←`InitializeRaft`, `OnTileAdded`←`AddTile`, `OnTileRemoved`←`RemoveTile`, `OnRaftIntegrityChanged` ve `OnRaftStatsChanged`←`RecalculateRaftStats`, `OnTileOperationFailed`←`AddTile`+`RemoveTile`. **Sınır:** bu API ile dispatcher'lara parametre eklenemiyor, hepsi parametresiz. |
+| D02.14 | Platform collision sistemi | **Tamam** | Güverte boyunca **62 dikey iz** (yerel x ve y eksenlerinde −300…+300, 20 cm adım): **0 ıskalama**, derinlik her noktada tutarlı (137.5 = güverte, 57.5 = üzerinden geçilen modül). Karo dikişlerinde boşluk yok. Yeni karo sisteminde yeniden ölçüldü. |
+| D02.15 | Hareketli sal üzerinde karakter | **Tamam** | 3847 cm boyunca taşındı; X ofseti 20 örneğin 18'inde 15.9, Z ofseti sabit 104.7, `MovementMode` hep `Walking`, suya düşme yok. Dönen salda da (≈195° yaw) sal-yerel ofset sabit kaldı. |
+| D02.16 | Kamera takip uyumluluğu | **Tamam** | Canlı `PlayerCameraManager`: pitch −55.000, yaw −45.000, roll 0 — izometrik açı korundu. Ölü bölge (`CameraFollowRadius` 450) sayısal olarak doğrulandı. |
+| D02.17 | Modül bağlantı altyapısı | **Tamam** | `ModuleSocket` + `SpawnModuleOnTile` + `bHasModule`. 4 modül (Motor, Rudder, Brake, Battery) doğru isim ve materyalle spawn oluyor. **Altyapı bu; modüllerin işlevleri S03'e ait.** |
+| D02.18 | Development test kontrolleri | **Tamam** | `bEnableDebug`, `bEnableTestMovement`, `TestMoveSpeed`, `TestTurnSpeed`, `TestTickInterval`, `TestResults`. 11 değişken instance-editable. |
+| D02.19 | Derleme ve PIE testi | **Tamam** | `BP_Raft`, `BP_RaftTile`, `BP_RaftModule` ve karakter `warnings_as_errors = true` ile **temiz** derleniyor. 11 kabul senaryosu tek PIE oturumunda koştu. |
+| D02.20 | `PROJECT_STATUS.md` güncellemesi | **Tamam** | Bu dosya + `ARCHITECTURE.md` + `CONTROLS.md`. |
+
+**Özet: 20/20 madde tamam.** İki maddede kapsam notu var — D02.01'de kamera zoom
+sistemi projede hiç yoktu, D02.17'de yalnızca bağlantı *altyapısı* kuruldu
+(modüllerin gerçek işlevleri S03 kapsamında).
+
+S02 kapsamı dışında bırakılanlar (spec gereği, bilerek): akıntı sistemi, gelişmiş su
+fiziği, motor/dümen/fren/batarya işlevleri, çevresel bulmacalar, gerçek modül taşıma.
+
+---
+
 ## S02 kabul testleri — hepsi PIE'de koşturuldu
 
 `BP_Raft.RunTestsAtoH()` tek PIE oturumunda koşuyor, sonuçlar `TestResults` dizisine yazılıyor.

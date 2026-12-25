@@ -50,6 +50,18 @@ değiştirilebilir.
 
 `BP_ThirdPersonCharacter` → `CameraFollowRadius` (450) da instance-editable.
 
+### Test hareketi açma/kapama — ÖNEMLİ
+
+Zamanlayıcı **`BeginPlay`'de** kuruluyor. Dolayısıyla:
+
+- `bEnableTestMovement` **Play'e basmadan önce** açık olmalı.
+- Oyun sırasında açıp kapamak **işe yaramaz** — zamanlayıcı kurulmuş ya da kurulmamıştır.
+  (Oyun içinde kapatmak yine de hareketi durdurur, çünkü `TestMoveStep` her adımda
+  bayrağı kontrol eder; ama kapalıyken başlatıp oyun içinde açmak hareketi başlatmaz.)
+
+Açmak için: Outliner'dan **`RaftMain`** aktörünü seç → Details → `bEnableTestMovement`
+işaretle → Play. Blueprint'teki varsayılan (CDO) bilerek **kapalı** bırakıldı (§19).
+
 ### Test hareketinin yönü hakkında
 
 Kamera yaw'ı −45° olduğu için ekran yönleri şöyle eşleşir:
