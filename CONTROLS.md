@@ -1,0 +1,88 @@
+# CTRL/DRIFT — Kontroller
+
+Giriş sistemi **Enhanced Input**. Input varlıkları `Content/ThirdPerson/Input/` altında
+ve S01/S02'de **değiştirilmedi**.
+
+---
+
+## Oyuncu kontrolleri
+
+| Giriş | Action | Ne yapar |
+|---|---|---|
+| **W A S D** | `IA_Move` | Karakteri hareket ettirir. Yön, kameranın dünya yaw'ından hesaplanır; ekranda gördüğün yöne gider (izometrik eşleme). |
+| **Space** | `IA_Jump` | Zıplama. |
+| Fare | `IA_Look` / `IA_MouseLook` | **Görünür etkisi yok.** Kamera sabit açılı; boom `Absolute Rotation` kullandığı için Control Rotation kamerayı döndürmez. Input varlıkları bilerek bozulmadı. |
+| Dokunmatik | `EventPrimaryThumbstick` vb. | Şablondan geliyor, kullanılmıyor. |
+
+**Zoom yok.** Projede zoom input action'ı veya grafiği bulunmuyor.
+
+---
+
+## Kamera davranışı
+
+Kamera **oyuncuyu değil salı** takip eder. Oyuncu sal merkezinden
+`CameraFollowRadius` (varsayılan **450 cm**) kadar uzaklaşana dek kamera **hiç kıpırdamaz**;
+bu yarıçapı aşınca yalnızca aşan kadarı takip edilir, yani karakter kadrajın kenarında
+kalır ama kaybolmaz. Geçiş süreklidir, sıçrama yoktur.
+
+3×3 salın yarı-köşegeni 424 cm olduğu için, oyuncu salın **en uzak köşesinde** dahi
+kamera sabit kalır. Sal büyütülürse bu değer elle artırılmalıdır.
+
+---
+
+## Geliştirici ayarları (BP_Raft, Details panelinde)
+
+Hepsi artık instance-editable; level'daki `RaftMain` aktörü seçilip Details'ten
+değiştirilebilir.
+
+| Değişken | Varsayılan | Açıklama |
+|---|---|---|
+| `bEnableTestMovement` | **false** | Geçici test hareketi. Açılınca sal yerel **+X** yönünde ilerler ve yaw döner. Gerçek akıntı **değildir** — S03'e ait. İlk 2 saniye bekler (karakter güverteye bassın diye). Yön için aşağıya bakın. |
+| `TestMoveSpeed` | 150 | cm/s |
+| `TestTurnSpeed` | 15 | derece/s |
+| `TestTickInterval` | 0.016667 | Test hareketi zamanlayıcısının aralığı (sn). Sal **Event Tick kullanmıyor**; hareket döngüsel zamanlayıcıdan geliyor. Büyütmek adımları seyrekleştirir (daha ucuz, daha basamaklı), küçültmek sıklaştırır. |
+| `bEnableDebug` | **false** | Açılınca BeginPlay'de §15 kabul senaryoları (A–H + P) koşar, sonuçlar `TestResults` dizisine yazılır. |
+| `InitialGridWidth` / `Height` | 3 / 3 | Başlangıç ızgarası |
+| `MaxTileCount` | 25 | Üst sınır |
+| `CoreCoordinate` | (0, 0) | Sökülemez merkez platform |
+| `TileSize` / `TileThickness` | 200 / 25 | cm |
+| `CameraLookAhead` | 200 | Boom'un ileri görüş ofseti (şu an doğrudan okunmuyor) |
+
+`BP_ThirdPersonCharacter` → `CameraFollowRadius` (450) da instance-editable.
+
+### Test hareketinin yönü hakkında
+
+Kamera yaw'ı −45° olduğu için ekran yönleri şöyle eşleşir:
+
+| Dünya ekseni | Ekranda |
+|---|---|
+| **+X** | sağ-yukarı |
+| +Y | sağ-aşağı |
+| −X | sol-aşağı |
+| −Y | sol-yukarı |
+
+§19 yerel **+X** diyor, yani sal ekranda **sağ-yukarı** gider. S02 öncesinde kaldırılan
+eski akıntı ise **+Y** yönündeydi (sağ-aşağı) — bu yüzden yön değişmiş görünür.
+Ayrıca `RaftMain` aktörü ~13° yaw ile yerleştirilmiş ve test hareketi 15°/s dönüyor,
+bu da gidiş yönünü sürekli değiştirir.
+
+Yön değişecekse **test hareketi ile boom'un `TargetOffset`'i birlikte** güncellenmeli;
+ileri görüş ofseti şu an (200, 0, 0), yani +X'e bakıyor.
+
+### Test sonuçlarını okumak
+
+`bEnableDebug` açıkken Play'e bas, ardından `RaftMain` aktörünün `TestResults`
+dizisine bak. Her satır `<test> allowed=<bool> | <gerekçe>` biçiminde.
+
+---
+
+## Sal kuralları (oyuncuya yansıyan davranış)
+
+- Platformlar yalnızca **ortogonal** olarak birleşir — çapraz temas sayılmaz.
+- **Core platform sökülemez.**
+- Üzerinde **modül** olan platform sökülemez.
+- Üzerinde **oyuncu duran** platform sökülemez.
+- Sökülünce sal **ikiye bölünecekse** sökme reddedilir.
+- Dolu koordinata, komşusuz koordinata veya başka bir cisimle çakışan yere ekleme yapılamaz.
+
+Her reddedilen işlem bir gerekçe metni döndürür (`CanAddTile` / `CanRemoveTile`).
