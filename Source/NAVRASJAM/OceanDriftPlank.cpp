@@ -1,0 +1,288 @@
+#include "OceanDriftPlank.h"
+
+#include "Camera/CameraComponent.h"
+#include "Components/StaticMeshComponent.h"
+#include "Engine/StaticMesh.h"
+#include "Engine/Texture2D.h"
+#include "Engine/World.h"
+#include "EngineUtils.h"
+#include "GameFramework/PlayerController.h"
+#include "GameFramework/SpringArmComponent.h"
+#include "GerstnerWaterWaves.h"
+#include "Materials/MaterialInstanceDynamic.h"
+#include "TimerManager.h"
+#include "UObject/ConstructorHelpers.h"
+#include "WaterBodyComponent.h"
+#include "WaterBodyOceanActor.h"
+#include "WaterBodyTypes.h"
+#include "WaterWaves.h"
+
+namespace
+{
+	// Unreal cm kullanır: 1 m³ = 1.000.000 cm³.
+	constexpr double KgPerM3ToKgPerCm3 = 1.0e-6;
+	constexpr double SeaWaterDensity = 1025.0;
+
+	// Kare düşüşlerinde hesaplanan su hızı patlamasın diye üst sınır (cm/sn).
+	constexpr double MaxWaterVerticalSpeed = 600.0;
+
+	// Bu hızın üstünde sıçrama daha da büyümez (cm/sn).
+	constexpr float MaxSplashSpeed = 250.f;
+
+	// Güvertenin ortasına ulaşan sıçramanın kenardakine oranı.
+	constexpr float CenterSplash = 0.3f;
+}
+
+AOceanDriftPlank::AOceanDriftPlank()
+	: LastWaterZ(InPlace, 0.0)
+{
+	PrimaryActorTick.bCanEverTick = true;
+	PrimaryActorTick.TickGroup = TG_PrePhysics;
+
+	PlankMesh = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("PlankMesh"));
+	SetRootComponent(PlankMesh);
+	PlankMesh->SetMobility(EComponentMobility::Movable);
+	PlankMesh->SetCollisionProfileName(TEXT("PhysicsActor"));
+	PlankMesh->SetSimulatePhysics(true);
+	PlankMesh->SetAngularDamping(0.5f);
+
+	static ConstructorHelpers::FObjectFinder<UStaticMesh> CubeMesh(TEXT("/Engine/BasicShapes/Cube.Cube"));
+	if (CubeMesh.Succeeded())
+	{
+		PlankMesh->SetStaticMesh(CubeMesh.Object);
+	}
+
+	// Kamera tahtanın konumunu izler ama yatmasını ve ölçeğini almaz, yoksa ufuk da sallanır.
+	CameraBoom = CreateDefaultSubobject<USpringArmComponent>(TEXT("CameraBoom"));
+	CameraBoom->SetupAttachment(PlankMesh);
+	CameraBoom->SetUsingAbsoluteRotation(true);
+	CameraBoom->SetUsingAbsoluteScale(true);
+	CameraBoom->SetRelativeRotation(FRotator(-16.f, 30.f, 0.f));
+	CameraBoom->TargetArmLength = 1100.f;
+	CameraBoom->bDoCollisionTest = false;
+	CameraBoom->bEnableCameraLag = true;
+	CameraBoom->CameraLagSpeed = 2.f;
+
+	FollowCamera = CreateDefaultSubobject<UCameraComponent>(TEXT("FollowCamera"));
+	FollowCamera->SetupAttachment(CameraBoom);
+}
+
+void AOceanDriftPlank::OnConstruction(const FTransform& Transform)
+{
+	Super::OnConstruction(Transform);
+
+	if (const UStaticMesh* Mesh = PlankMesh->GetStaticMesh())
+	{
+		const FVector MeshSize = Mesh->GetBoundingBox().GetSize().ComponentMax(FVector(1.0));
+		PlankMesh->SetWorldScale3D(PlankSize / MeshSize);
+	}
+}
+
+void AOceanDriftPlank::BeginPlay()
+{
+	Super::BeginPlay();
+
+	const double VolumeCm3 = PlankSize.X * PlankSize.Y * PlankSize.Z;
+	PlankMesh->SetMassOverrideInKg(NAME_None, VolumeCm3 * WoodDensity * KgPerM3ToKgPerCm3, true);
+
+	for (TActorIterator<AWaterBodyOcean> It(GetWorld()); It; ++It)
+	{
+		Ocean = *It;
+		break;
+	}
+
+	if (!Ocean.IsValid())
+	{
+		UE_LOG(LogTemp, Warning, TEXT("%s: haritada WaterBodyOcean yok, tahta yüzemez."), *GetName());
+	}
+
+	CreateWetMap();
+
+	if (bUseFollowCamera)
+	{
+		// Oyuncu pawn'ı bu karede kamerayı kendine alıyor, o yüzden bir kare bekliyoruz.
+		GetWorldTimerManager().SetTimerForNextTick(this, &AOceanDriftPlank::ActivateFollowCamera);
+	}
+}
+
+void AOceanDriftPlank::ActivateFollowCamera()
+{
+	if (APlayerController* PlayerController = GetWorld()->GetFirstPlayerController())
+	{
+		PlayerController->SetViewTarget(this);
+	}
+}
+
+FVector AOceanDriftPlank::GetDeckLocation() const
+{
+	return PlankMesh->Bounds.Origin + PlankMesh->GetUpVector() * (PlankSize.Z * 0.5);
+}
+
+float AOceanDriftPlank::ResolveDriftYaw() const
+{
+	if (bFollowWaveDirection && Ocean.IsValid())
+	{
+		const UWaterWavesBase* WavesBase = Ocean->GetWaterWaves();
+		const UGerstnerWaterWaves* Waves = WavesBase ? Cast<UGerstnerWaterWaves>(WavesBase->GetWaterWaves()) : nullptr;
+		if (Waves)
+		{
+			if (const UGerstnerWaterWaveGeneratorSimple* Generator = Cast<UGerstnerWaterWaveGeneratorSimple>(Waves->GerstnerWaveGenerator))
+			{
+				return Generator->WindAngleDeg;
+			}
+		}
+	}
+	return DriftYaw;
+}
+
+void AOceanDriftPlank::Tick(float DeltaSeconds)
+{
+	Super::Tick(DeltaSeconds);
+
+	const UWaterBodyComponent* Water = Ocean.IsValid() ? Ocean->GetWaterBodyComponent() : nullptr;
+	if (!Water || !PlankMesh->IsSimulatingPhysics() || DeltaSeconds < UE_SMALL_NUMBER)
+	{
+		return;
+	}
+
+	const double Gravity = -GetWorld()->GetGravityZ();
+	const double PointVolume = PlankSize.X * PlankSize.Y * PlankSize.Z / NumSamples;
+	const double PointMass = PlankMesh->GetMass() / NumSamples;
+	const double PointBuoyancy = SeaWaterDensity * KgPerM3ToKgPerCm3 * PointVolume * Gravity;
+	const FVector DriftVelocity = FRotator(0.f, ResolveDriftYaw(), 0.f).Vector() * DriftSpeed;
+
+	const FVector Center = PlankMesh->Bounds.Origin;
+	const FQuat Rotation = PlankMesh->GetComponentQuat();
+
+	constexpr EWaterBodyQueryFlags QueryFlags =
+		EWaterBodyQueryFlags::ComputeLocation | EWaterBodyQueryFlags::ComputeNormal |
+		EWaterBodyQueryFlags::ComputeDepth | EWaterBodyQueryFlags::IncludeWaves;
+
+	bool bAllSampled = true;
+	for (int32 Index = 0; Index < NumSamples; ++Index)
+	{
+		const double AlongX = ((Index % SamplesX) + 0.5) / SamplesX - 0.5;
+		const double AlongY = ((Index / SamplesX) + 0.5) / SamplesY - 0.5;
+		const FVector Point = Center + Rotation.RotateVector(FVector(AlongX * PlankSize.X, AlongY * PlankSize.Y, 0.0));
+
+		const auto Query = Water->TryQueryWaterInfoClosestToWorldLocation(Point, QueryFlags);
+		if (!Query.HasValue())
+		{
+			bAllSampled = false;
+			continue;
+		}
+
+		const double WaterZ = Query.GetValue().GetWaterSurfaceLocation().Z;
+		const FVector Normal = Query.GetValue().GetWaterSurfaceNormal();
+
+		const double WaterVerticalSpeed = bHasLastWaterZ
+			? FMath::Clamp((WaterZ - LastWaterZ[Index]) / DeltaSeconds, -MaxWaterVerticalSpeed, MaxWaterVerticalSpeed)
+			: 0.0;
+		LastWaterZ[Index] = WaterZ;
+
+		// 0 = tamamen havada, 1 = tamamen suda.
+		const double Submerged = FMath::Clamp((WaterZ - Point.Z) / PlankSize.Z + 0.5, 0.0, 1.0);
+		if (Submerged <= 0.0)
+		{
+			continue;
+		}
+
+		// Arşimet: batan hacmin suyunun ağırlığı kadar itme. Yüzey eğikse itme de eğik olur;
+		// tahtayı dalganın yamacından aşağı kaydıran budur.
+		const FVector Slope = Normal / FMath::Max(Normal.Z, 0.2);
+		FVector Force = Slope * PointBuoyancy * Submerged;
+
+		// Sürtünme: noktanın hızını suyun hızına yaklaştırır.
+		const FVector WaterVelocity(DriftVelocity.X, DriftVelocity.Y, WaterVerticalSpeed);
+		const FVector RelativeVelocity = WaterVelocity - PlankMesh->GetPhysicsLinearVelocityAtPoint(Point);
+		Force += RelativeVelocity * FVector(HorizontalDrag, HorizontalDrag, VerticalDrag) * PointMass * Submerged;
+
+		PlankMesh->AddForceAtLocation(Force, Point);
+	}
+	bHasLastWaterZ = bAllSampled;
+
+	UpdateWetMap(*Water, DeltaSeconds);
+}
+
+void AOceanDriftPlank::CreateWetMap()
+{
+	const UStaticMesh* Mesh = PlankMesh->GetStaticMesh();
+	WetMap = UTexture2D::CreateTransient(WetGridSize, WetGridSize, PF_R16F);
+	if (!Mesh || !WetMap)
+	{
+		return;
+	}
+
+	WetMap->SRGB = false;
+	WetMap->NeverStream = true;
+	WetMap->CompressionSettings = TC_HalfFloat;
+	WetMap->Filter = TF_Bilinear;
+	WetMap->AddressX = TA_Clamp;
+	WetMap->AddressY = TA_Clamp;
+	WetMap->UpdateResource();
+
+	// Başlangıçta kuru: sınır mesh'in altında.
+	const FVector MeshSize = Mesh->GetBoundingBox().GetSize();
+	WetLine.Init(-MeshSize.Z, WetGridSize * WetGridSize);
+	LastWaterLine.Reset();
+
+	for (int32 Slot = 0; Slot < PlankMesh->GetNumMaterials(); ++Slot)
+	{
+		if (UMaterialInstanceDynamic* Material = PlankMesh->CreateDynamicMaterialInstance(Slot))
+		{
+			Material->SetTextureParameterValue(TEXT("WetMap"), WetMap);
+			Material->SetVectorParameterValue(TEXT("RaftSize"), FLinearColor(MeshSize.X, MeshSize.Y, MeshSize.Z));
+			Material->SetScalarParameterValue(TEXT("DynamicWet"), 1.f);
+		}
+	}
+}
+
+void AOceanDriftPlank::UpdateWetMap(const UWaterBodyComponent& Water, float DeltaSeconds)
+{
+	const UWaterWavesBase* Waves = Water.GetWaterWaves();
+	if (!Waves || !WetMap || WetLine.IsEmpty())
+	{
+		return;
+	}
+
+	const FVector Center = PlankMesh->Bounds.Origin;
+	const FQuat Rotation = PlankMesh->GetComponentQuat();
+	const double UpZ = FMath::Max(Rotation.GetUpVector().Z, 0.2);
+	const double ScaleZ = FMath::Max(PlankMesh->GetComponentScale().Z, 0.01);
+	const double SeaLevel = Water.GetConstantSurfaceZ();
+	const float WaveTime = Water.GetWaveReferenceTime();
+
+	const bool bHasHistory = LastWaterLine.Num() == WetLine.Num();
+	LastWaterLine.SetNumZeroed(WetLine.Num());
+
+	// Çizim iş parçacığı veriyi sonra okur; iş bitince aşağıdaki lambda siler.
+	FFloat16* Pixels = new FFloat16[WetLine.Num()];
+
+	for (int32 Index = 0; Index < WetLine.Num(); ++Index)
+	{
+		const double AlongX = (Index % WetGridSize + 0.5) / WetGridSize - 0.5;
+		const double AlongY = (Index / WetGridSize + 0.5) / WetGridSize - 0.5;
+		const FVector Point = Center + Rotation.RotateVector(FVector(AlongX * PlankSize.X, AlongY * PlankSize.Y, 0.0));
+
+		FVector Normal;
+		const double WaterZ = SeaLevel + Waves->GetWaveHeightAtPosition(Point, /*InWaterDepth=*/10000.f, WaveTime, Normal);
+		const float WaterLine = (WaterZ - Point.Z) / UpZ / ScaleZ;
+
+		const float RiseSpeed = bHasHistory ? FMath::Clamp((WaterLine - LastWaterLine[Index]) / DeltaSeconds, 0.f, MaxSplashSpeed) : 0.f;
+		LastWaterLine[Index] = WaterLine;
+
+		const float Edge = 2.f * FMath::Max(FMath::Abs(AlongX), FMath::Abs(AlongY));
+		const float Splash = (SplashHeight + SplashPerSpeed * RiseSpeed) * FMath::Lerp(CenterSplash, 1.f, FMath::SmoothStep(0.6f, 0.95f, Edge));
+
+		WetLine[Index] = FMath::Max(WetLine[Index] - DryingSpeed * DeltaSeconds, WaterLine + Splash);
+		Pixels[Index] = WetLine[Index];
+	}
+
+	const FUpdateTextureRegion2D* Region = new FUpdateTextureRegion2D(0, 0, 0, 0, WetGridSize, WetGridSize);
+	WetMap->UpdateTextureRegions(0, 1, Region, WetGridSize * sizeof(FFloat16), sizeof(FFloat16), reinterpret_cast<uint8*>(Pixels),
+		[](uint8* Data, const FUpdateTextureRegion2D* Regions)
+		{
+			delete[] reinterpret_cast<FFloat16*>(Data);
+			delete Regions;
+		});
+}
