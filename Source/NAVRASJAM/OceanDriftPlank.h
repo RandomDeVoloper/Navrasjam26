@@ -38,6 +38,9 @@ public:
 	/** Modüllerin kuvvet uyguladığı fizik gövdesi. */
 	UStaticMeshComponent* GetBody() const { return PlankMesh; }
 
+	/** Dümen kanadının dünya konumu. Dümen salı buradan döndürür. */
+	FVector GetRudderLocation() const;
+
 	/** Suya göre ileri hız (cm/sn), geri giderken eksi. Akıntıyla sürüklenmek hız sayılmaz. */
 	UFUNCTION(BlueprintPure, Category = "Sürüş")
 	float GetSpeedThroughWater() const;
@@ -90,6 +93,13 @@ protected:
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Plank")
 	TObjectPtr<UCameraComponent> FollowCamera;
+
+	/** Kıçtaki dümen kanadının braketi. Kanat salın parçasıdır: dümen sökülünce de yerinde durur. */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Plank")
+	TObjectPtr<UStaticMeshComponent> RudderMount;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Plank")
+	TObjectPtr<UStaticMeshComponent> RudderBlade;
 
 	/** Tahtanın boyutu (cm). */
 	UPROPERTY(EditAnywhere, Category = "Plank", meta = (ClampMin = "1"))

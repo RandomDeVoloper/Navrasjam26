@@ -2,18 +2,19 @@
 
 Kullanim: python build_modules.py <cikti_klasoru> [atlas.png] [onizleme_klasoru]
 Olculer cm. Modullerin orijini yuvanin ust yuzunun ortasidir (guverteden SOCKET_H yukarida), +X salin onu.
-Kic kenari modul merkezinden 100 cm geridedir (200 x 200 platform kurali); motor ve dumen EDGE'de disari sarkar.
+Kic kenari modul merkezinden 100 cm geridedir (200 x 200 platform kurali); motor EDGE'de disari sarkar.
+Dumen kanadi modulun degil salin parcasidir: braketi (SM_Rudder_Mount) kica bagli, orijini kanadin mili.
 Her parcanin orijini kendi donme eksenindedir.
 """
 import os, sys
 import numpy as np
 from modkit import *
 
-SOCKET_H, STEER_X = 9.0, -115.0          # yuva yuksekligi, dumen/motor ekseninin yeri
+SOCKET_H, STEER_X = 9.0, -115.0          # yuva yuksekligi, motor ekseninin yeri
 RIM_R = 25.0                             # modul flansinin yaricapi: yuva kiskaclari bunu tutar
 PROP = (-46.0, 0.0, -68.0)               # pervane ekseni, motor govdesine gore
 WHEEL = (-23.0, 0.0, 88.0)               # dumen simidi gobegi
-LINK = (26.0, 9.0)                       # dumen cubugunun y ve z'si (kol boyu = y)
+GEAR = (26.0, 9.0)                       # dumen disli kutusunun y ve z'si
 BRAKE_Z, PACK_Z = 12.0, 4.0              # fren kolu mili, batarya oturma yuzu
 rng = np.random.default_rng(8)
 
@@ -224,11 +225,12 @@ def rudder_base():
     for a in np.arange(6) * 60: m.bolt((-12.0, 8.6 * np.cos(np.radians(a)), WHEEL[2] + 8.6 * np.sin(np.radians(a))), (-1, 0, 0), .6, rot=a)
     C = T(2, 0, WHEEL[2] + 9.6); m.lathe("Brass", [(0, 0), (6.2, 0), (6.2, 2), (7.4, 3), (7.4, 5.4), (6.4, 5.8), (6.2, 5.2), (0, 5.2)], C, 56, .3)   # pusula
     m.lathe("Black", [(0, 5.0), (6.1, 5.0), (5.4, 6.8), (3.2, 8.0), (0, 8.4)], C, 48, 1.0); m.rbox("Red", 4.6, .6, .3, C @ T(0, 0, 8.4) @ R("z", 25), .1)
-    # disli kutusu + koruk
-    y, z = LINK; m.rbox("Dark", 22, 13, 13, T(0, y - 4.5, z), .9, 1.8); m.rbox("Dark", 23.4, 1.2, 14.4, T(0, y + 2.2, z), .3, 2); m.rbox("Blue", 13, 10, 8, T(0, 13, 10), .8)
+    # disli kutusu + guverte altina inen kablo borusu
+    y, z = GEAR; m.rbox("Dark", 22, 13, 13, T(0, y - 4.5, z), .9, 1.8); m.rbox("Dark", 23.4, 1.2, 14.4, T(0, y + 2.2, z), .3, 2); m.rbox("Blue", 13, 10, 8, T(0, 13, 10), .8)
     for x in (-9.6, 9.6): [m.bolt((x, y + 2.8, z + s * 5.2), (0, 1, 0), .6, rot=x * s) for s in (-1, 1)]
-    zz = np.linspace(0, 15, 41); m.lathe("Rubber", np.concatenate([[(0, 0)], np.stack([3.6 + .75 * np.cos(zz * TAU / 1.875) - zz * .06, zz], 1), [(0, 15)]]), face((-11, y, z), (-1, 0, 0)), 36, 0)
-    m.lathe("Steel", [(2.6, 14.2), (3.4, 14.2), (3.4, 15.4), (2.6, 15.4)], face((-11, y, z), (-1, 0, 0)), 32, .15, closed=True)
+    m.lathe("Steel", [(0, 0), (3.4, 0), (3.4, 1.6), (2.6, 2.2), (0, 2.2)], face((0, y + 2.8, z), (0, 1, 0)), 32, .2)
+    m.tube("Rubber", [(0, y + 4, z), (0, y + 11, z), (0, y + 15, z - 1.6), (0, y + 16.6, z - 5.6), (0, y + 16.6, -SOCKET_H - 2)], 1.9, n=20)
+    m.lathe("Steel", [(0, 0), (4.6, 0), (4.6, .7), (2.6, 1.6), (0, 1.6)], T(0, y + 16.6, -SOCKET_H), 32, .2)
     # basamak: tirtikli sac
     beam(m, "Dark", (-14, -2, 4.3), (-46, -2, 4.3), 16, 4.6); m.rbox("Dark", 57, 43, 15.4, T(-72.5, -2, -1.0), .7, 1.6); m.rbox("Steel", 55, 41, .6, T(-72.5, -2, 6.9), .2, 1.2)
     for i, x in enumerate(np.arange(-97, -47.5, 3.1)):
@@ -236,11 +238,6 @@ def rudder_base():
     for s in (-1, 1): m.extrude("Yellow", rrect(4.4, 42.6, .5, 3), 6.5, 7.6, .25, T(-72.5 + s * 26.6, -2, 0), dec=decal("hazard", (-72.5 + s * 26.6, -2, 7), (0, 1, 0), (1, 0, 0), 42.6, 10.6))
     for s in (-1, 1):
         for x in (-90, -79, -68, -57): m.rbox("Black", 6.5, .5, 2.2, T(x, -2 + s * 21.4, 1), .2)
-    # kic braketi ve kovanlar
-    m.extrude("Dark", rrect(46, 28, 2, 4), 0, 1.5, .3, face((-101.6, 0, -13), (-1, 0, 0), (0, 0, 1)))
-    for z in (2, -26):
-        m.rbox("Steel", 9.5, 7, 3.6, T(-107, 0, z), .6); m.frame("Steel", circle(4.9, 40), circle(2.75, 40), z - 2.6, z + 2.6, .4, T(STEER_X, 0, 0)); m.weld([(-103.4, -3.4, z + 1.9), (-103.4, 3.4, z + 1.9)])
-        for s in (-1, 1): m.bolt((-103.1, s * 10, z - 3), (-1, 0, 0), 1.0, rot=z)
     return m
 
 
@@ -260,13 +257,14 @@ def rudder_wheel():
     return m
 
 
-def rudder_link():
-    """Orijin catal pimi; cubuk +X'e, koruge dogru uzanir."""
-    m = Model("SM_Rudder_Link"); X = face((0, 0, 0), (1, 0, 0)); m.lathe("Steel", [(0, 6), (1.0, 6), (1.0, 98), (0, 98)], X, 20, .2, step=6)
-    for z in (-1, 1): m.extrude("Dark", fillet([(-2.2, -2), (5, -2), (7.5, -1.5), (7.5, 1.5), (5, 2), (-2.2, 2)], .9, 4), z * 2 - .45, z * 2 + .45, .15)
-    m.rbox("Dark", 3.4, 3.4, 4.9, T(7.6, 0, 0), .4, .8); m.lathe("Steel", [(0, -3.4), (.85, -3.4), (.85, 3), (0, 3)], None, 18, .15); m.bolt((0, 0, 2.5), (0, 0, 1), 1.0); m.lathe("Steel", [(0, 0), (1.3, 0), (1.3, .5), (0, .5)], T(0, 0, -3.3), 18, .1)
-    for z in (11, 33.5): m.extrude("Steel", fillet(ngon(1.65, 6), .2, 2), z, z + 1.6, .2, X)
-    m.lathe("Brass", [(0, 13), (1.5, 13), (2.0, 15), (2.0, 31), (1.5, 33), (0, 33)], X, 6, .15, step=4); return m
+def rudder_mount():
+    """Kic braketi ve kanadin milini tutan kovanlar. Orijin kanadin mili."""
+    m = Model("SM_Rudder_Mount")
+    m.extrude("Dark", rrect(46, 28, 2, 4), 0, 1.5, .3, face((-101.6 - STEER_X, 0, -13), (-1, 0, 0), (0, 0, 1)))
+    for z in (2, -26):
+        m.rbox("Steel", 9.5, 7, 3.6, T(-107 - STEER_X, 0, z), .6); m.frame("Steel", circle(4.9, 40), circle(2.75, 40), z - 2.6, z + 2.6, .4, None); m.weld([(-103.4 - STEER_X, -3.4, z + 1.9), (-103.4 - STEER_X, 3.4, z + 1.9)])
+        for s in (-1, 1): m.bolt((-103.1 - STEER_X, s * 10, z - 3), (-1, 0, 0), 1.0, rot=z)
+    return m
 
 
 def rudder_blade():
@@ -275,8 +273,7 @@ def rudder_blade():
     for q in np.r_[0, .15, .5, 1.1, 2, 3.3, Rk, np.linspace(7, 57, 14), 64 - Rk, 60.7, 62, 62.9, 63.5, 63.85, 64]:
         d = Rk - np.sqrt(max(Rk ** 2 - max(Rk - min(q, 64 - q), 0) ** 2, 0)); sw = q * .05; L.append(lift(foil(42 - 1.9 * d - sw, 5.2 - .5 * d, 64, 9 - .9 * d - sw), -35 - q))
     m.loft("Blue", L)
-    y, z = LINK; m.lathe("Dark", [(0, z - 3.4), (4.6, z - 3.4), (4.6, z + 3.4), (0, z + 3.4)], None, 40, .4)
-    m.extrude("Dark", fillet([(-3.6, 0), (3.6, 0), (2.2, y), (1.6, y + 2.2), (-1.6, y + 2.2), (-2.2, y)], .9, 4), z - 1.2, z + 1.2, .3); m.bolt((4.4, 0, z), (1, 0, 0), .9)
+    m.lathe("Dark", [(0, 5.6), (4.6, 5.6), (4.6, 12.4), (0, 12.4)], None, 40, .4); m.bolt((4.4, 0, 9), (1, 0, 0), .9)
     m.lathe("Steel", [(2.4, -31), (4.2, -31), (4.2, -28.8), (2.4, -28.8)], None, 32, .3, closed=True)
     for zz in (-47, -82):
         for s in (-1, 1): m.extrude("Steel", rrect(31, 4.4, 1.2, 4), 0, .6, .2, face((-7.5, s * 2.35, zz), (-.03, s, 0), (1, 0, 0))); [m.bolt((x, s * (2.9 + .03 * (x + 7.5) * -1 * 0), zz), (0, s, 0), .75, rot=x) for x in (3, -4, -11, -18)]
@@ -364,11 +361,11 @@ if __name__ == "__main__":
     S45 = lambda k, d=0.: R("z", 45 + 90 * k) @ T(d, 0, 0)
     full = [("SM_Socket_Base", np.eye(4))] + [("SM_Socket_Clamp", S45(k)) for k in range(4)]; empty = full[:1] + [("SM_Socket_Clamp", S45(k, 5.4)) for k in range(4)]
     sets = {"yuva": empty, "motor": full + [("SM_Motor_Mount", at()), ("SM_Motor_Body", at(STEER_X)), ("SM_Motor_Propeller", at(STEER_X + PROP[0], 0, PROP[2]))],
-            "dumen": full + [("SM_Rudder_Base", at()), ("SM_Rudder_Wheel", at(*WHEEL)), ("SM_Rudder_Link", at(STEER_X, *LINK)), ("SM_Rudder_Blade", at(STEER_X))],
+            "dumen": full + [("SM_Rudder_Base", at()), ("SM_Rudder_Wheel", at(*WHEEL))], "kanat": [("SM_Rudder_Mount", at()), ("SM_Rudder_Blade", at())],
             "fren": full + [("SM_Brake_Base", at()), ("SM_Brake_Lever", at(0, 0, BRAKE_Z) @ R("y", 14))], "batarya": full + [("SM_Battery_Cradle", at()), ("SM_Battery_Pack", at(0, 0, PACK_Z))]}
     only = sys.argv[4].split(",") if len(sys.argv) > 4 else list(sets); need = dict.fromkeys(n for s in only for n, _ in sets[s])
     names = dict(SM_Socket_Base=socket_base, SM_Socket_Clamp=socket_clamp, SM_Motor_Mount=motor_mount, SM_Motor_Body=motor_body, SM_Motor_Propeller=motor_propeller, SM_Rudder_Base=rudder_base,
-        SM_Rudder_Wheel=rudder_wheel, SM_Rudder_Link=rudder_link, SM_Rudder_Blade=rudder_blade, SM_Brake_Base=brake_base, SM_Brake_Lever=brake_lever, SM_Battery_Cradle=battery_cradle, SM_Battery_Pack=battery_pack)
+        SM_Rudder_Wheel=rudder_wheel, SM_Rudder_Mount=rudder_mount, SM_Rudder_Blade=rudder_blade, SM_Brake_Base=brake_base, SM_Brake_Lever=brake_lever, SM_Battery_Cradle=battery_cradle, SM_Battery_Pack=battery_pack)
     done = {}
     for n in need:
         if n.startswith("SM_Socket") and len(sys.argv) > 4 and "yuva" not in only: continue

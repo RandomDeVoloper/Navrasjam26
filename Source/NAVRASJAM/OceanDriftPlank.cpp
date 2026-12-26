@@ -32,6 +32,9 @@ namespace
 	// Bu hızın üstünde sıçrama daha da büyümez (cm/sn).
 	constexpr float MaxSplashSpeed = 250.f;
 
+	// Dümen kanadının mili, salın ortasına göre: kıç kenarının hemen dışında, motorun yanında (cm).
+	const FVector RudderLocation(-500.0, 280.0, 29.0);
+
 	// Güvertenin ortasına ulaşan sıçramanın kenardakine oranı.
 	constexpr float CenterSplash = 0.3f;
 }
@@ -54,6 +57,22 @@ AOceanDriftPlank::AOceanDriftPlank()
 	{
 		PlankMesh->SetStaticMesh(CubeMesh.Object);
 	}
+
+	const auto AddRudderPart = [this](const TCHAR* MeshName, USceneComponent* Parent)
+	{
+		const FString Path = FString::Printf(TEXT("/Game/CtrlDrift/Art/Meshes/Modules/%s.%s"), MeshName, MeshName);
+		ConstructorHelpers::FObjectFinder<UStaticMesh> Mesh(*Path);
+		UStaticMeshComponent* Part = CreateDefaultSubobject<UStaticMeshComponent>(MeshName);
+		Part->SetupAttachment(Parent);
+		Part->SetStaticMesh(Mesh.Object);
+		Part->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		Part->SetGenerateOverlapEvents(false);
+		Part->SetCanEverAffectNavigation(false);
+		return Part;
+	};
+	RudderMount = AddRudderPart(TEXT("SM_Rudder_Mount"), PlankMesh);
+	RudderMount->SetRelativeLocation(RudderLocation);
+	RudderBlade = AddRudderPart(TEXT("SM_Rudder_Blade"), RudderMount);
 
 	// Kamera tahtanın konumunu izler ama yatmasını ve ölçeğini almaz, yoksa ufuk da sallanır.
 	CameraBoom = CreateDefaultSubobject<USpringArmComponent>(TEXT("CameraBoom"));
@@ -124,6 +143,11 @@ void AOceanDriftPlank::ActivateFollowCamera()
 FVector AOceanDriftPlank::GetDeckLocation() const
 {
 	return PlankMesh->Bounds.Origin + PlankMesh->GetUpVector() * (PlankSize.Z * 0.5);
+}
+
+FVector AOceanDriftPlank::GetRudderLocation() const
+{
+	return RudderBlade->GetComponentLocation();
 }
 
 float AOceanDriftPlank::ResolveDriftYaw() const
@@ -232,6 +256,10 @@ void AOceanDriftPlank::DriveModules(float DeltaSeconds)
 	{
 		Module->DriveRaft(*this, DeltaSeconds);
 	}
+
+	// Kanat simidi izler. Dümen takılı değilse ortada durur.
+	const ARaftRudder* Rudder = FindModule<ARaftRudder>();
+	RudderBlade->SetRelativeRotation(FRotator(0.f, Rudder ? -Rudder->GetSteerAngle() : 0.f, 0.f));
 
 	// İlerleyen gövde yana kaymaya direnir, böylece sal burnunun baktığı yöne gider.
 	const FVector Right = PlankMesh->GetRightVector().GetSafeNormal2D();

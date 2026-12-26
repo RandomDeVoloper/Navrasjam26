@@ -11,19 +11,13 @@
 // Ölçüler SourceArt/Modules/build_modules.py ile aynı olmalı.
 namespace
 {
-	// Motor ve dümenin düşey mili modül merkezinin bu kadar gerisinde, salın dışında (cm).
+	// Motorun düşey mili modül merkezinin bu kadar gerisinde, salın dışında (cm).
 	constexpr double SteerAxisX = -115.0;
 
 	const FVector PropellerLocation(-46.0, 0.0, -68.0);
 	const FVector WheelLocation(-23.0, 0.0, 88.0);
 	const FVector LeverLocation(0.0, 0.0, 12.0);
 	const FVector PackLocation(0.0, 0.0, 4.0);
-
-	// Dümen kolu: milden çubuk pimine uzaklık ve yükseklik.
-	const FVector TillerPin(0.0, 26.0, 9.0);
-
-	// Çubuğun dişli kutusuna girdiği nokta.
-	const FVector LinkGuide(-20.0, 26.0, 9.0);
 
 	// Dümencinin bastığı tırtıklı sacın üstü.
 	const FVector HelmStand(-80.0, -2.0, 7.5);
@@ -184,8 +178,6 @@ ARaftRudder::ARaftRudder()
 	AddBlocker(TEXT("PostBlocker"), FVector(0.0, 0.0, 50.0), FVector(16.0, 16.0, 50.0));
 	AddBlocker(TEXT("StepBlocker"), FVector(-72.5, -2.0, -1.0), FVector(28.5, 21.5, 8.2));
 	Wheel = AddPart(TEXT("SM_Rudder_Wheel"), WheelLocation, false);
-	Blade = AddPart(TEXT("SM_Rudder_Blade"), FVector(SteerAxisX, 0.0, 0.0), false);
-	Link = AddPart(TEXT("SM_Rudder_Link"), FVector(SteerAxisX, 0.0, 0.0) + TillerPin, false);
 }
 
 void ARaftRudder::DriveRaft(AOceanDriftPlank& Raft, float DeltaSeconds)
@@ -193,7 +185,7 @@ void ARaftRudder::DriveRaft(AOceanDriftPlank& Raft, float DeltaSeconds)
 	// Kanat akan suyu yana iter, su da kıçı ters yana. Sal suya göre durgunsa kuvvet yoktur.
 	UStaticMeshComponent* RaftBody = Raft.GetBody();
 	const double Force = Raft.GetSpeedThroughWater() * FMath::Sin(FMath::DegreesToRadians(SteerAngle)) * BladeGrip * RaftBody->GetMass();
-	RaftBody->AddForceAtLocation(-RaftBody->GetRightVector().GetSafeNormal2D() * Force, Blade->GetComponentLocation());
+	RaftBody->AddForceAtLocation(-RaftBody->GetRightVector().GetSafeNormal2D() * Force, Raft.GetRudderLocation());
 }
 
 void ARaftRudder::Interact(ARaftCharacter& Player)
@@ -214,13 +206,7 @@ void ARaftRudder::SetSteerAngle(float NewAngle)
 
 void ARaftRudder::UpdateParts()
 {
-	const FRotator BladeRotation(0.f, -SteerAngle, 0.f);
-	Blade->SetRelativeRotation(BladeRotation);
 	Wheel->SetRelativeRotation(FRotator(0.f, 0.f, SteerAngle * WheelRatio));
-
-	// Çubuğun bir ucu kolun piminde, öbür ucu dişli kutusunun körüğünde.
-	const FVector Pin = FVector(SteerAxisX, 0.0, 0.0) + BladeRotation.RotateVector(TillerPin);
-	Link->SetRelativeLocationAndRotation(Pin, (LinkGuide - Pin).Rotation());
 }
 
 // --- Fren ---
