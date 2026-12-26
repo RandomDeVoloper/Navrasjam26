@@ -10,6 +10,7 @@ public class NAVRASJAM : ModuleRules
 		PublicDependencyModuleNames.AddRange(new string[] { "Core", "CoreUObject", "Engine", "InputCore", "EnhancedInput", "Water" });
 
 		// Slate: ekran yazılarının fontu (RaftHUD).
-		PrivateDependencyModuleNames.AddRange(new string[] { "Slate", "SlateCore" });
+		// AnimationCore: elleri modüle oturtan iki kemikli IK (RaftAnimInstance).
+		PrivateDependencyModuleNames.AddRange(new string[] { "Slate", "SlateCore", "AnimationCore" });
 	}
 }

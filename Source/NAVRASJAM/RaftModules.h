@@ -6,9 +6,84 @@
 
 class AOceanDriftPlank;
 class ARaftCharacter;
+class UAnimSequence;
 class UPointLightComponent;
 class USoundBase;
 class UStaticMeshComponent;
+
+/** Modülü bir yerden alma ve oraya geri koyma hareketleri. Modülün izlediği yol ik_hand_gun kemiğindedir. */
+USTRUCT(BlueprintType)
+struct FRaftLift
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Tutuş")
+	TObjectPtr<UAnimSequence> Take;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Tutuş")
+	TObjectPtr<UAnimSequence> Put;
+
+	/** Take içinde ellerin modülü kavradığı an (sn). */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Tutuş")
+	float GrabTime = 0.4f;
+
+	/** Put içinde ellerin modülü bıraktığı an (sn). */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Tutuş")
+	float ReleaseTime = 0.7f;
+
+	/** Ellerin tuttuğu yerin ortası, modülün kendi uzayında. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Tutuş")
+	FVector GripPoint = FVector::ZeroVector;
+
+	/**
+	 * Modül kendi dikey ekseninde kaç derece dönük olunca da aynı tutulur (0 = hareketteki gibi).
+	 * Oyuncu en yakın uygun yana geçer. Boşsa her yandan tutulur.
+	 */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Tutuş")
+	TArray<float> Turns;
+};
+
+/** Oyuncunun bir modülü nasıl alıp taşıdığı. Her modülün şekli farklı olduğu için her birinin ayrı. */
+USTRUCT(BlueprintType)
+struct FRaftGrip
+{
+	GENERATED_BODY()
+
+	/** Eldeyken üst gövdenin duruşu, döngü. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Tutuş")
+	TObjectPtr<UAnimSequence> Hold;
+
+	/** Modülün sağ el kemiğine göre yeri. Hold ile birlikte hesaplandı, biri değişirse öbürü de değişmeli. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Tutuş")
+	FTransform InHand;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Tutuş")
+	FRaftLift Ground;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Tutuş")
+	FRaftLift Socket;
+
+	/** Yerinden oynatmadan kullanma: Take kolu kendine çeker, Put iter. GrabTime elin kolu tuttuğu an. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Tutuş")
+	FRaftLift Use;
+
+	/** Başındayken dönen duruş. Ellerin yeri modüle göre ik_hand_l ve ik_hand_r kemiklerindedir. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Tutuş")
+	TObjectPtr<UAnimSequence> Operate;
+};
+
+/** Kumandadaki bir elin tuttuğu parça. */
+struct FRaftHandle
+{
+	/** Modülün, tutulan parça kadar dönmüş hâli, dünya uzayında. El Operate hareketindeki yerini buna göre korur. */
+	FTransform Place;
+
+	/** 1 = parmaklar açık, el kulptan kulpa geçiyor. */
+	float Open = 0.f;
+
+	/** El bu modülü tutuyor mu? */
+	bool bHeld = false;
+};
 
 /**
  * Sala takılan modüllerin ortak tabanı.
@@ -44,6 +119,15 @@ public:
 	/** Modülü kullanan oyuncunun ayak bastığı yer, dünya konumu. */
 	virtual FVector GetOperatorSpot() const { return GetActorLocation(); }
 
+	/** Modülü kullanan oyuncunun bakacağı yön, modüle göre (derece). */
+	virtual double GetOperatorYaw() const { return 0.0; }
+
+	/** Kumandadaki elin tuttuğu parça. */
+	virtual FRaftHandle GetHandle(bool bLeft) const { return FRaftHandle(); }
+
+	/** Oyuncu kumandadayken her karede: ellerin parçadaki yerini günceller. */
+	virtual void UpdateHands(float DeltaSeconds) {}
+
 	/** Yalnızca kendisi için ayrılmış yuvaya takılır. */
 	virtual bool NeedsOwnSocket() const { return false; }
 
@@ -64,11 +148,10 @@ public:
 	/** Uzaklık ölçülen nokta: takılıysa yuvası, değilse gövdesinin ortası. */
 	FVector GetReachPoint() const;
 
-	/** Elde ve yerde duruşu: kendi yuvası olan büyük modüller yan yatar. */
-	FQuat GetRestRotation() const;
+	/** Yere bırakılınca modülün hangi ekseni yukarı bakar. Büyük modüller yan yatar. */
+	virtual FVector GetRestUp() const { return FVector::UpVector; }
 
-	/** Gövdeyi saran kutu, GetRestRotation ile döndürülmüş. */
-	FBox GetRestBounds() const;
+	const FRaftGrip& GetGrip() const { return Grip; }
 
 protected:
 	/** Parçaları güncel değerlere göre yerleştirir. */
@@ -82,6 +165,9 @@ protected:
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Modül")
 	TObjectPtr<USceneComponent> ModuleRoot;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Modül")
+	FRaftGrip Grip;
 };
 
 /** Dıştan takma motor: bağlantı aparatı, dönen gövde, pervane. Kendi gücüyle çalışır, bataryaya bağlı değildir. */
@@ -101,7 +187,10 @@ public:
 	virtual FString GetPrompt() const override { return TEXT("Gaz kolunu tut"); }
 	virtual void Interact(ARaftCharacter& Player) override;
 	virtual FVector GetOperatorSpot() const override;
+	virtual double GetOperatorYaw() const override { return -45.0; }
+	virtual FRaftHandle GetHandle(bool bLeft) const override;
 	virtual bool NeedsOwnSocket() const override { return true; }
+	virtual FVector GetRestUp() const override { return FVector::RightVector; }
 
 	/** Gaz: -1 tam geri, 1 tam ileri. */
 	UFUNCTION(BlueprintCallable, Category = "Modül")
@@ -173,7 +262,10 @@ public:
 	virtual FString GetPrompt() const override { return TEXT("Dümene geç"); }
 	virtual void Interact(ARaftCharacter& Player) override;
 	virtual FVector GetOperatorSpot() const override;
+	virtual FRaftHandle GetHandle(bool bLeft) const override;
+	virtual void UpdateHands(float DeltaSeconds) override;
 	virtual bool NeedsOwnSocket() const override { return true; }
+	virtual FVector GetRestUp() const override { return FVector::LeftVector; }
 
 	/** Dümen açısı (derece). Artı değer ileri giderken salı sağa döndürür; simit ve salın kıçındaki kanat buna uyar. */
 	UFUNCTION(BlueprintCallable, Category = "Modül")
@@ -200,9 +292,9 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Modül", meta = (ClampMin = "-35", ClampMax = "35"))
 	float SteerAngle = 0.f;
 
-	/** Kanat 1 derece dönerken simit kaç derece döner. */
+	/** Kanat 1 derece dönerken simit kaç derece döner. Eller kulptan kulpa yetişebilsin diye küçük. */
 	UPROPERTY(EditAnywhere, Category = "Modül", meta = (ClampMin = "0"))
-	float WheelRatio = 8.f;
+	float WheelRatio = 2.5f;
 
 	/** Dümen 1 derece dönerken motor kaç derece döner. */
 	UPROPERTY(EditAnywhere, Category = "Modül", meta = (ClampMin = "0", ClampMax = "1"))
@@ -218,11 +310,27 @@ protected:
 
 	/** Simit bu kadar derece dönünce bir sonraki gıcırtı sesi çalar. */
 	UPROPERTY(EditAnywhere, Category = "Modül", meta = (ClampMin = "1"))
-	float SteerSoundInterval = 30.f;
+	float SteerSoundInterval = 9.4f;
 
 private:
 	/** Son gıcırtı sesinden beri simidin döndüğü toplam açı (derece). */
 	float WheelRotationSinceSound = 0.f;
+
+	/** Simidi tutan el. Simit eli uzanamayacağı yere götürünce bir sonraki kulpa geçer. */
+	struct FWheelHand
+	{
+		/** Tuttuğu kulp, ilk tuttuğundan kaç kulp ötede. */
+		int32 Spoke = 0;
+
+		/** Bıraktığı kulpun yenisine göre açısı (derece). */
+		double From = 0.0;
+
+		/** Geçişin ne kadarı bitti, 0..1. */
+		float Moved = 1.f;
+	};
+
+	/** Sol ve sağ el. */
+	FWheelHand Hands[2];
 };
 
 /** Su freni: kademeli kol. Çekiliyken salı akıntıya ve motora karşı tutar. */
@@ -239,11 +347,17 @@ public:
 	virtual FString GetModuleName() const override { return TEXT("Fren"); }
 	virtual FString GetAbilityName() const override { return TEXT("yavaşlama kontrolü"); }
 	virtual FString GetPrompt() const override;
-	virtual void Interact(ARaftCharacter& Player) override { Toggle(); }
+	virtual void Interact(ARaftCharacter& Player) override;
 
 	/** Çekiliyse bırakır, serbestse çeker. */
 	UFUNCTION(BlueprintCallable, Category = "Modül")
 	void Toggle();
+
+	/** Kol çekili mi, ya da oraya mı gidiyor? */
+	bool IsPulled() const { return TargetBrake > 0.5f; }
+
+	/** Kolun bir uçtan öbürüne gitme süresi (sn). */
+	float GetLeverTime() const { return LeverTime; }
 
 	/** 0 = serbest (kol öne yatık), 1 = tam fren (kol geride). */
 	UFUNCTION(BlueprintCallable, Category = "Modül")

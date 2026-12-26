@@ -1,6 +1,8 @@
 #include "RaftCharacter.h"
 
 #include "Animation/AnimInstance.h"
+#include "Animation/AnimMontage.h"
+#include "Animation/AnimSequence.h"
 #include "Camera/CameraComponent.h"
 #include "Camera/PlayerCameraManager.h"
 #include "Components/CapsuleComponent.h"
@@ -17,6 +19,8 @@
 #include "InputActionValue.h"
 #include "InputMappingContext.h"
 #include "OceanDriftPlank.h"
+#include "RaftAnimInstance.h"
+#include "RaftArmsComponent.h"
 #include "RaftCheckpoint.h"
 #include "RaftHUD.h"
 #include "RaftModules.h"
@@ -41,8 +45,76 @@ namespace
 	constexpr float RollRate = 5.f;
 	constexpr float RecenterRate = 2.5f;
 
-	// Taşınan modülün ortası kapsül merkezinin bu kadar altında durur (cm).
-	constexpr float CarryDrop = 10.f;
+	// Alma ve koyma hareketlerine giriş ve çıkış yumuşatması (sn).
+	constexpr float MotionBlendIn = 0.12f;
+	constexpr float MotionBlendOut = 0.2f;
+
+	// Alma hareketi bu uzunlukta bir adımla başlar; daha uzaktaysa önce yürünür (cm).
+	constexpr double MotionStep = 32.0;
+	constexpr double MaxStep = 45.0;
+	constexpr double SpotRadius = 4.0;
+
+	// Yerine yürürken engele takılırsa bu kadar sonra olduğu yerden uzanır (sn).
+	constexpr float MaxWalkTime = 2.f;
+
+	// Dönme hızı (derece/sn). Modülün başına geçerken daha ağır döner.
+	constexpr double FreeTurnRate = 600.0;
+	constexpr double HandlingTurnRate = 300.0;
+
+	// Elinde modülle yerine yan adımla geçer; modül savrulmasın diye gittiği yöne değil, duracağı yöne ağır ağır döner.
+	constexpr double CarryPace = 0.65;
+	constexpr double CarryTurnRate = 170.0;
+	constexpr double CarryTurnAcceleration = 700.0;
+	constexpr double CarryTurnEase = 5.0;
+	constexpr double SpotAngle = 8.0;
+
+	// Modülün öbür yanına geçerken çevresinde çizilen yay (cm, derece).
+	constexpr double DetourNear = 75.0;
+	constexpr double DetourFar = 105.0;
+	constexpr double DetourStep = 40.0;
+
+	// Kumandanın başına kayma ve elleri kumandaya koyma süreleri (sn), kumanda dönünce gövdenin yatması (derece).
+	constexpr float ControlSlide = 0.3f;
+	constexpr float ControlBlend = 0.25f;
+	constexpr float HoldBlend = 0.2f;
+	constexpr float ControlLean = 7.f;
+
+	// Birinci şahısta gözün ve bakışın yerine gitme hızı (1/sn), kolların görüşe girip çıkma süresi (sn).
+	constexpr float EyeRate = 9.f;
+	constexpr float LookRate = 6.f;
+	constexpr float HoldViewTime = 0.4f;
+
+	// Ellerin işi bitince bakış bu kadar daha orada kalır; gaz kolunu tutarken bu kadar ona bakılır (sn).
+	constexpr float LookAfter = 0.15f;
+	constexpr float TillerLook = 1.1f;
+	constexpr double MinLookPitch = -65.0;
+
+	// Ayakta boş dururken baş kemiğinin karakter uzayındaki yeri.
+	const FVector HeadRest(8.0, 1.4, 60.8);
+
+	// Bıraktıktan sonra ellerin modülden ayrılma süresi (sn).
+	constexpr float LetGoTime = 0.2f;
+
+	// Modülün bir hareketin verilen anındaki yeri, mesh uzayında.
+	FTransform GetModuleInMotion(const UAnimSequence& Motion, double Time)
+	{
+		const FReferenceSkeleton& Bones = Motion.GetSkeleton()->GetReferenceSkeleton();
+		FTransform Result;
+		for (int32 Bone = Bones.FindBoneIndex(FRaftHandOver::ModuleBone); Bone != INDEX_NONE; Bone = Bones.GetParentIndex(Bone))
+		{
+			FTransform Local;
+			Motion.GetBoneTransform(Local, FSkeletonPoseBoneIndex(Bone), FAnimExtractContext(Time), /*bUseRawData=*/false);
+			Result *= Local;
+		}
+		return Result;
+	}
+
+	double GetYaw(const FQuat& Rotation)
+	{
+		FQuat Swing, Twist;
+		Rotation.ToSwingTwist(FVector::UpVector, Swing, Twist);
+		return FMath::RadiansToDegrees(Twist.GetTwistAngle(FVector::UpVector));
+	}
 
 	template <typename T>
 	T* FindAsset(const TCHAR* Path)
@@ -86,7 +158,7 @@ ARaftCharacter::ARaftCharacter()
 	bUseControllerRotationRoll = false;
 
 	UCharacterMovementComponent* Movement = GetCharacterMovement();
-	Movement->RotationRate = FRotator(0.f, 600.f, 0.f);
+	Movement->RotationRate = FRotator(0.0, FreeTurnRate, 0.0);
 	Movement->MaxWalkSpeed = 350.f;
 	Movement->MinAnalogWalkSpeed = 20.f;
 	Movement->JumpZVelocity = 450.f;
@@ -99,6 +171,7 @@ ARaftCharacter::ARaftCharacter()
 	USkeletalMeshComponent* Body = GetMesh();
 	Body->SetRelativeLocationAndRotation(FVector(0.f, 0.f, -CapsuleHalfHeight), FRotator(0.f, -90.f, 0.f));
 	Body->bCastHiddenShadow = true; // Birinci şahısta gövde görünmez ama gölgesi güverteye düşer.
+	Body->VisibilityBasedAnimTickOption = EVisibilityBasedAnimTickOption::AlwaysTickPoseAndRefreshBones; // Eldeki modül kemiğe bağlı, gövde gizliyken de yürümeli.
 	Body->SetSkeletalMeshAsset(FindAsset<USkeletalMesh>(TEXT("/Game/Characters/Mannequins/Meshes/SKM_Quinn_Simple.SKM_Quinn_Simple")));
 
 	static ConstructorHelpers::FClassFinder<UAnimInstance> AnimClass(TEXT("/Game/Characters/Mannequins/Anims/Unarmed/ABP_Unarmed"));
@@ -117,6 +190,9 @@ ARaftCharacter::ARaftCharacter()
 	FollowCamera->SetupAttachment(CameraBoom, USpringArmComponent::SocketName);
 	FollowCamera->bUsePawnControlRotation = false;
 
+	Arms = CreateDefaultSubobject<URaftArmsComponent>(TEXT("Arms"));
+	Arms->SetupAttachment(Body);
+
 	MappingContexts.Add(FindAsset<UInputMappingContext>(TEXT("/Game/Input/IMC_Default.IMC_Default")));
 	MappingContexts.Add(FindAsset<UInputMappingContext>(TEXT("/Game/Input/IMC_MouseLook.IMC_MouseLook")));
 	MoveAction = FindAsset<UInputAction>(TEXT("/Game/Input/Actions/IA_Move.IA_Move"));
@@ -134,6 +210,9 @@ void ARaftCharacter::BeginPlay()
 		Raft = *It;
 		break;
 	}
+
+	Arms->CopyMesh(*GetMesh());
+	GetMesh()->RegisterOnBoneTransformsFinalizedDelegate(FOnBoneTransformsFinalizedMultiCast::FDelegate::CreateUObject(this, &ARaftCharacter::UpdateArms));
 
 	ViewAlpha = bFirstPerson ? 1.f : 0.f;
 	ApplyMovementMode();
@@ -186,6 +265,10 @@ void ARaftCharacter::SetupPlayerInputComponent(UInputComponent* PlayerInputCompo
 void ARaftCharacter::Move(const FInputActionValue& Value)
 {
 	const FVector2D Axis = Value.Get<FVector2D>();
+	if (IsHandling())
+	{
+		return;
+	}
 	if (IsAtControls())
 	{
 		ControlInput = Axis;
@@ -216,9 +299,12 @@ void ARaftCharacter::ToggleView()
 
 void ARaftCharacter::ApplyMovementMode()
 {
-	// Üçüncü şahıs: gittiği yöne döner. Birinci şahıs: baktığı yöne döner.
-	GetCharacterMovement()->bOrientRotationToMovement = !bFirstPerson;
-	GetCharacterMovement()->bUseControllerDesiredRotation = bFirstPerson;
+	// Üçüncü şahıs: gittiği yöne döner. Birinci şahıs: baktığı yöne döner. Elleri işteyken bakış gövdeyi çevirmez;
+	// modülü yerine götürürken de yan adımla gider.
+	const bool bFree = !IsHandling() && !IsAtControls();
+	GetCharacterMovement()->bOrientRotationToMovement = bFree ? !bFirstPerson : IsHandling() && !(Handling == EHandling::Put && HandlingTime < 0.f);
+	GetCharacterMovement()->bUseControllerDesiredRotation = bFree && bFirstPerson;
+	GetCharacterMovement()->RotationRate.Yaw = IsHandling() ? HandlingTurnRate : FreeTurnRate;
 }
 
 void ARaftCharacter::Tick(float DeltaSeconds)
@@ -228,6 +314,9 @@ void ARaftCharacter::Tick(float DeltaSeconds)
 	UpdateView(DeltaSeconds);
 	UpdateTurnView(DeltaSeconds);
 	DriveRaft(DeltaSeconds);
+	UpdateControls(DeltaSeconds);
+	UpdateHandling(DeltaSeconds);
+	UpdateEye(DeltaSeconds);
 
 	if (PendingGive.IsValid() && (!Carried.IsValid() || FindSocketInReach() != PendingGive.Get()))
 	{
@@ -260,6 +349,7 @@ void ARaftCharacter::UpdateView(float DeltaSeconds)
 	const float Blend = FMath::SmoothStep(0.f, 1.f, ViewAlpha);
 
 	CameraBoom->TargetArmLength = FMath::Lerp(ThirdPersonDistance, 0.f, Blend);
+	CameraBoom->SetRelativeLocation(FVector(0.0, 0.0, EyeHeight) + EyeShift * Blend);
 
 	if (const APlayerController* PlayerController = Cast<APlayerController>(GetController()))
 	{
@@ -297,6 +387,10 @@ void ARaftCharacter::UpdateTurnView(float DeltaSeconds)
 	{
 		const float Off = FRotator::NormalizeAxis(View.Yaw - TurnSwing - Raft->GetActorRotation().Yaw);
 		View.Yaw -= Off * (1.f - FMath::Exp(-RecenterRate * DeltaSeconds));
+		if (bFirstPerson)
+		{
+			View.Pitch -= (FRotator::NormalizeAxis(View.Pitch) - HelmViewPitch) * (1.0 - FMath::Exp(-RecenterRate * DeltaSeconds));
+		}
 	}
 	ViewController->SetControlRotation(View);
 
@@ -309,7 +403,7 @@ void ARaftCharacter::UpdateTurnView(float DeltaSeconds)
 
 bool ARaftCharacter::CanJumpInternal_Implementation() const
 {
-	return !IsAtControls() && Super::CanJumpInternal_Implementation();
+	return !IsAtControls() && !IsHandling() && Super::CanJumpInternal_Implementation();
 }
 
 ARaftSocket* ARaftCharacter::FindSocketInReach() const
@@ -330,6 +424,11 @@ FString ARaftCharacter::GetPrompt() const
 	{
 		return InKey.GetDisplayName().ToString() + TEXT("  ") + Action + TEXT("      ");
 	};
+
+	if (IsHandling())
+	{
+		return FString();
+	}
 
 	if (IsAtControls())
 	{
@@ -355,8 +454,9 @@ FString ARaftCharacter::GetPrompt() const
 			const FString Action = !Socket->LocksModule() ? Name + TEXT(" tak") : PendingGive == Socket ? TEXT("Onayla") : Name + TEXT(" ver");
 			Prompt = Socket->Accepts(Carried.Get()) ? Key(InstallKey, Action) : Name + TEXT(" bu yuvaya uymaz      ");
 		}
-		FHitResult Ground;
-		return (Prompt + (FindDropSpot(Ground) ? Key(RemoveKey, Name + TEXT(" bırak")) : FString())).TrimEnd();
+		FTransform Place;
+		USceneComponent* Ground = nullptr;
+		return (Prompt + (FindDropPlace(Place, Ground) ? Key(RemoveKey, Name + TEXT(" bırak")) : FString())).TrimEnd();
 	}
 
 	const ARaftModule* Module = FindModuleInReach();
@@ -400,7 +500,7 @@ void ARaftCharacter::Interact()
 		return;
 	}
 
-	ARaftModule* Module = Carried.IsValid() ? nullptr : FindModuleInReach();
+	ARaftModule* Module = Carried.IsValid() || IsHandling() ? nullptr : FindModuleInReach();
 	if (Module && Module->IsInstalled())
 	{
 		Module->Interact(*this);
@@ -409,32 +509,25 @@ void ARaftCharacter::Interact()
 
 void ARaftCharacter::RemoveModule()
 {
+	if (IsHandling())
+	{
+		return;
+	}
 	if (Carried.IsValid())
 	{
-		FHitResult Ground;
-		if (FindDropSpot(Ground))
+		FTransform Place;
+		USceneComponent* Ground = nullptr;
+		if (FindDropPlace(Place, Ground))
 		{
-			const FBox Bounds = Carried->GetRestBounds();
-			const FQuat Surface = FRotationMatrix::MakeFromZX(Ground.ImpactNormal, GetActorForwardVector()).ToQuat();
-			const FVector Bottom(Bounds.GetCenter().X, Bounds.GetCenter().Y, Bounds.Min.Z);
-			Carried->SetActorLocationAndRotation(Ground.ImpactPoint - Surface.RotateVector(Bottom), Surface * Carried->GetRestRotation());
-			Carried->AttachToActor(Ground.GetActor(), FAttachmentTransformRules::KeepWorldTransform);
-			Carried->SetActorEnableCollision(true);
-			Carried.Reset();
+			StartHandling(EHandling::Put, *Carried, Ground, Place, /*bAtSocket=*/false);
 		}
 		return;
 	}
 
-	ARaftModule* Module = FindModuleInReach();
-	if (!Module)
+	if (ARaftModule* Module = FindModuleInReach())
 	{
-		return;
+		StartHandling(EHandling::Take, *Module, Module->GetRootComponent()->GetAttachParent(), Module->GetActorTransform(), Module->IsInstalled());
 	}
-	if (ARaftSocket* Socket = Cast<ARaftSocket>(Module->GetAttachParentActor()))
-	{
-		Socket->RemoveModule();
-	}
-	PickUp(*Module);
 }
 
 void ARaftCharacter::PickUp(ARaftModule& Module)
@@ -442,49 +535,415 @@ void ARaftCharacter::PickUp(ARaftModule& Module)
 	LeaveControls();
 	Carried = &Module;
 	Module.SetActorEnableCollision(false);
+	Module.AttachToComponent(GetMesh(), FAttachmentTransformRules::SnapToTargetNotIncludingScale, FRaftHandOver::ModuleBone);
+}
 
-	// Modüllerin orijini farklı yerlerde; gövdeyi saran kutuyu önümüze ortalıyoruz.
-	const FBox Bounds = Module.GetRestBounds();
-	const FVector Hold(CapsuleRadius * 0.5 + Bounds.GetExtent().X, 0.0, -CarryDrop);
-	Module.AttachToComponent(GetCapsuleComponent(), FAttachmentTransformRules::KeepWorldTransform);
-	Module.SetActorRelativeLocation(Hold - Bounds.GetCenter());
-	Module.SetActorRelativeRotation(Module.GetRestRotation());
+void ARaftCharacter::StartHandling(EHandling Kind, ARaftModule& Module, USceneComponent* Parent, const FTransform& Place, bool bAtSocket)
+{
+	LeaveControls();
+	CancelHandling();
+	Handling = Kind;
+	Handled = &Module;
+	HandledParent = Parent;
+	PlaceInParent = Parent ? Place.GetRelativeTransform(Parent->GetComponentTransform()) : Place;
+	bHandlingAtSocket = bAtSocket;
+	HandlingTime = -1.f;
+	WalkTime = 0.f;
+	CarryTurnSpeed = 0.f;
+	PendingGive.Reset();
+
+	HandledTurn = 0.0;
+	const UAnimSequence* Motion = GetMotion();
+	MotionPlace = Motion ? GetModuleInMotion(*Motion, GetContactTime()) * GetMesh()->GetRelativeTransform() : FTransform::Identity;
+	ChooseSide();
+	if (bAtSocket && Parent)
+	{
+		PassThrough(Parent->GetOwner());
+	}
+}
+
+void ARaftCharacter::UpdateHandling(float DeltaSeconds)
+{
+	ApplyMovementMode();
+	if (!IsHandling())
+	{
+		UpdatePassables();
+		return;
+	}
+
+	ARaftModule* Module = Handled.Get();
+	if (!Module)
+	{
+		CancelHandling();
+		return;
+	}
+	const auto Touch = [this, Module]()
+	{
+		if (Handling == EHandling::Use)
+		{
+			CastChecked<ARaftBrake>(Module)->Toggle();
+			return true;
+		}
+		if (Handling == EHandling::Take)
+		{
+			Grab(*Module);
+			return true;
+		}
+		return Release(*Module);
+	};
+	const bool bPut = Handling == EHandling::Put;
+	const float ContactTime = GetContactTime();
+
+	if (HandlingTime < 0.f)
+	{
+		if (!WalkToSpot(DeltaSeconds))
+		{
+			return;
+		}
+
+		UAnimSequence* Motion = GetMotion();
+		UAnimInstance* Anim = GetMesh()->GetAnimInstance();
+		if (!Motion || !Anim || !Anim->PlaySlotAnimationAsDynamicMontage(Motion, TEXT("DefaultSlot"), MotionBlendIn, MotionBlendOut))
+		{
+			Touch();
+			CancelHandling();
+			return;
+		}
+
+		PassThrough(Module);
+		GetCharacterMovement()->StopMovementImmediately();
+
+		double Yaw = 0.0;
+		const FVector Spot = GetStandSpot(HandledTurn, Yaw);
+		StepLeft = FVector(Spot.X - GetActorLocation().X, Spot.Y - GetActorLocation().Y, 0.0).GetClampedToMaxSize(MaxStep);
+		TurnLeft = FRotator::NormalizeAxis(Yaw - GetActorRotation().Yaw);
+		StepDone = 0.0;
+
+		const double Off = FMath::RadiansToDegrees((MotionPlace * FTransform(FRotator(0.0, Yaw, 0.0))).GetRotation().AngularDistance(GetPlace().GetRotation()));
+		HandOverLength = FMath::Min(HandOverTime * (1.0 + Off / 180.0), (bPut ? ContactTime - MotionBlendIn : Motion->GetPlayLength() - MotionBlendOut - ContactTime));
+		HandlingTime = 0.f;
+		HandlingEnd = Motion->GetPlayLength() - MotionBlendOut;
+	}
+
+	const float LastTime = HandlingTime;
+	HandlingTime += DeltaSeconds;
+
+	const double Step = FMath::SmoothStep(0.0, ContactTime * 0.92, static_cast<double>(HandlingTime));
+	AddActorWorldOffset(StepLeft * (Step - StepDone), /*bSweep=*/true);
+	AddActorWorldRotation(FRotator(0.0, TurnLeft * (Step - StepDone), 0.0));
+	StepDone = Step;
+
+	if (LastTime < ContactTime && HandlingTime >= ContactTime)
+	{
+		if (!Touch())
+		{
+			CancelHandling();
+			return;
+		}
+	}
+	if (HandlingTime >= HandlingEnd)
+	{
+		Handling = EHandling::None;
+		Handled.Reset();
+	}
+}
+
+void ARaftCharacter::PassThrough(AActor* Actor)
+{
+	Passables.AddUnique(Actor);
+	MoveIgnoreActorAdd(Actor);
+}
+
+void ARaftCharacter::UpdatePassables()
+{
+	const FCollisionShape Capsule = GetCapsuleComponent()->GetCollisionShape();
+	for (int32 Index = Passables.Num() - 1; Index >= 0; --Index)
+	{
+		AActor* Actor = Passables[Index].Get();
+		TInlineComponentArray<UPrimitiveComponent*> Parts(Actor);
+		if (Actor && (Actor == Carried.Get() || Parts.ContainsByPredicate([this, &Capsule](const UPrimitiveComponent* Part)
+			{ return Part->IsQueryCollisionEnabled() && Part->OverlapComponent(GetActorLocation(), GetActorQuat(), Capsule); })))
+		{
+			continue;
+		}
+		if (Actor)
+		{
+			MoveIgnoreActorRemove(Actor);
+		}
+		Passables.RemoveAtSwap(Index);
+	}
+}
+
+void ARaftCharacter::CancelHandling()
+{
+	if (IsHandling() && HandlingTime >= 0.f)
+	{
+		if (UAnimInstance* Anim = GetMesh()->GetAnimInstance())
+		{
+			Anim->StopSlotAnimation(MotionBlendOut, TEXT("DefaultSlot"));
+		}
+	}
+	Handling = EHandling::None;
+	Handled.Reset();
+}
+
+void ARaftCharacter::Grab(ARaftModule& Module)
+{
+	if (ARaftSocket* Socket = Cast<ARaftSocket>(Module.GetAttachParentActor()))
+	{
+		Socket->RemoveModule();
+	}
+	PickUp(Module);
+}
+
+bool ARaftCharacter::Release(ARaftModule& Module)
+{
+	USceneComponent* Parent = HandledParent.Get();
+	if (bHandlingAtSocket)
+	{
+		ARaftSocket* Socket = Parent ? Cast<ARaftSocket>(Parent->GetOwner()) : nullptr;
+		if (!Socket || !Socket->InstallModule(&Module))
+		{
+			return false;
+		}
+	}
+	else
+	{
+		if (!Parent)
+		{
+			return false;
+		}
+		const FTransform Place = GetPlace();
+		Module.AttachToActor(Parent->GetOwner(), FAttachmentTransformRules::KeepWorldTransform);
+		Module.SetActorLocationAndRotation(Place.GetLocation(), Place.GetRotation());
+		Module.SetActorEnableCollision(true);
+	}
+	Carried.Reset();
+	return true;
+}
+
+void ARaftCharacter::ChooseSide()
+{
+	const FRaftLift& Lift = GetLift();
+	const FVector Here = GetActorLocation();
+	double Best = TNumericLimits<double>::Max();
+	for (const float Turn : Lift.Turns)
+	{
+		double Yaw = 0.0;
+		const FVector Spot = GetStandSpot(Turn, Yaw);
+		FCollisionQueryParams Params(NAME_None, /*bTraceComplex=*/false, this);
+		Params.AddIgnoredActor(Handled.Get());
+		FHitResult Floor;
+		const bool bFloor = GetWorld()->LineTraceSingleByChannel(Floor, Spot, Spot - FVector(0.0, 0.0, CapsuleHalfHeight + 40.0), ECC_Pawn, Params)
+			&& Floor.GetActor() && !Floor.GetActor()->IsA<ARaftModule>();
+		const double Distance = FVector::Dist2D(Spot, Here);
+		if (bFloor && Distance < Best)
+		{
+			Best = Distance;
+			HandledTurn = Turn;
+		}
+	}
+
+	// Her yandan tutulan ya da uygun yanı boş olmayan modül: olduğumuz yandan.
+	if (Best == TNumericLimits<double>::Max())
+	{
+		double Yaw = 0.0;
+		GetStandSpot(0.0, Yaw);
+		const FVector To = GetPlace().TransformPosition(Lift.GripPoint) - Here;
+		const double Ahead = MotionPlace.TransformPosition(Lift.GripPoint).ToOrientationRotator().Yaw;
+		HandledTurn = To.SizeSquared2D() > 1.0 ? FRotator::NormalizeAxis(To.ToOrientationRotator().Yaw - Ahead - Yaw) : 0.0;
+	}
+}
+
+FVector ARaftCharacter::GetStandSpot(double Turn, double& OutYaw) const
+{
+	const FTransform Place = GetPlace();
+	const FVector& Grip = GetLift().GripPoint;
+	OutYaw = GetYaw(Place.GetRotation() * FQuat(FVector::UpVector, FMath::DegreesToRadians(Turn)) * MotionPlace.GetRotation().Inverse());
+	const FVector Spot = Place.TransformPosition(Grip) - FRotator(0.0, OutYaw, 0.0).RotateVector(MotionPlace.TransformPosition(Grip));
+	return FVector(Spot.X, Spot.Y, GetActorLocation().Z);
+}
+
+bool ARaftCharacter::WalkToSpot(float DeltaSeconds)
+{
+	double Yaw = 0.0;
+	const FVector Here = GetActorLocation();
+	const FVector Spot = GetStandSpot(HandledTurn, Yaw);
+	const double Left = FVector::Dist2D(Spot, Here);
+	const bool bCarrying = Handling == EHandling::Put;
+	const double Turn = bCarrying ? FRotator::NormalizeAxis(Yaw - GetActorRotation().Yaw) : 0.0;
+	WalkTime += DeltaSeconds;
+	if (WalkTime > MaxWalkTime || (Left <= (bCarrying ? SpotRadius : MotionStep) && FMath::Abs(Turn) <= SpotAngle))
+	{
+		return true;
+	}
+	if (bCarrying)
+	{
+		CarryTurnSpeed = FMath::FInterpConstantTo(CarryTurnSpeed, FMath::Clamp(Turn * CarryTurnEase, -CarryTurnRate, CarryTurnRate), DeltaSeconds, CarryTurnAcceleration);
+		AddActorWorldRotation(FRotator(0.0, CarryTurnSpeed * DeltaSeconds, 0.0));
+		if (Left <= SpotRadius)
+		{
+			return false;
+		}
+	}
+
+	// Durulacak yer modülün öbür yanındaysa içinden değil çevresinden dolaş.
+	const FVector Center = GetPlace().TransformPosition(GetLift().GripPoint);
+	const FVector From = (Here - Center) * FVector(1.0, 1.0, 0.0);
+	const double Around = FRotator::NormalizeAxis((Spot - Center).ToOrientationRotator().Yaw - From.ToOrientationRotator().Yaw);
+	FVector Goal = Spot;
+	if (FMath::Abs(Around) > DetourStep)
+	{
+		Goal = Center + FRotator(0.0, FMath::Sign(Around) * DetourStep, 0.0).RotateVector(From.GetSafeNormal2D()) * FMath::Clamp(From.Size2D(), DetourNear, DetourFar);
+	}
+	AddMovementInput((Goal - Here).GetSafeNormal2D(), FMath::Clamp(Left * 8.0 / GetCharacterMovement()->MaxWalkSpeed, 0.2, bCarrying ? CarryPace : 1.0));
+	return false;
+}
+
+const FRaftLift& ARaftCharacter::GetLift() const
+{
+	const FRaftGrip& Grip = Handled->GetGrip();
+	return Handling == EHandling::Use ? Grip.Use : bHandlingAtSocket ? Grip.Socket : Grip.Ground;
+}
+
+UAnimSequence* ARaftCharacter::GetMotion() const
+{
+	const FRaftLift& Lift = GetLift();
+	if (Handling == EHandling::Use)
+	{
+		// Kolun öbür yanında durunca salın gerisi karakterin önüdür: çekmek itmeye döner.
+		const ARaftBrake* Brake = Cast<ARaftBrake>(Handled.Get());
+		const bool bBack = Brake && !Brake->IsPulled();
+		return bBack == (FMath::Abs(HandledTurn) < 90.0) ? Lift.Take : Lift.Put;
+	}
+	return Handling == EHandling::Take ? Lift.Take : Lift.Put;
+}
+
+float ARaftCharacter::GetContactTime() const
+{
+	return Handling == EHandling::Put ? GetLift().ReleaseTime : GetLift().GrabTime;
+}
+
+FTransform ARaftCharacter::GetPlace() const
+{
+	const USceneComponent* Parent = HandledParent.Get();
+	const FTransform Place = Parent ? PlaceInParent * Parent->GetComponentTransform() : PlaceInParent;
+	return FTransform(Place.GetRotation(), Place.GetLocation());
+}
+
+FRaftHandOver ARaftCharacter::GetHandOver() const
+{
+	FRaftHandOver Result;
+	const bool bMoving = IsHandling() && HandlingTime >= 0.f && Handled.IsValid();
+	const ARaftModule* Module = bMoving ? Handled.Get() : Carried.Get();
+	const FTransform& Body = GetMesh()->GetComponentTransform();
+	if (!Module)
+	{
+		if (const ARaftModule* Used = Held.Get())
+		{
+			const ARaftRudder* Rudder = Cast<ARaftRudder>(Used);
+			Result.HoldAlpha = FMath::SmoothStep(0.f, 1.f, HoldAlpha);
+			Result.Lean = Rudder ? ControlLean * Rudder->GetSteerAngle() / ARaftRudder::MaxSteerAngle : 0.f;
+			for (int32 Side = 0; Side < 2; ++Side)
+			{
+				Result.Handles[Side] = Used->GetHandle(/*bLeft=*/Side == 0);
+				Result.Handles[Side].Place = Result.Handles[Side].Place.GetRelativeTransform(Body);
+			}
+		}
+		return Result;
+	}
+	Result.bActive = true;
+	Result.InHand = Module->GetGrip().InHand;
+	if (bMoving)
+	{
+		const FRaftLift& Lift = GetLift();
+		Result.Place = GetPlace().GetRelativeTransform(Body);
+		Result.Turn = FMath::DegreesToRadians(HandledTurn);
+		Result.bFromMotion = HandlingTime >= MotionBlendIn;
+		if (Handling == EHandling::Take)
+		{
+			Result.PlaceAlpha = 1.f - FMath::SmoothStep(0.f, HandOverLength, HandlingTime - Lift.GrabTime);
+			Result.Reach = FMath::SmoothStep(Lift.GrabTime * 0.4f, Lift.GrabTime * 0.95f, HandlingTime);
+		}
+		else if (Handling == EHandling::Use)
+		{
+			// Modül yerinde durur; el kolu bırakınca ayrılır.
+			const ARaftBrake* Brake = Cast<ARaftBrake>(Module);
+			const float LetGo = HandlingTime - Lift.GrabTime - (Brake ? Brake->GetLeverTime() : 0.f);
+			Result.PlaceAlpha = 1.f;
+			Result.Reach = FMath::SmoothStep(Lift.GrabTime * 0.4f, Lift.GrabTime * 0.95f, HandlingTime) * (1.f - FMath::SmoothStep(0.f, LetGoTime, LetGo));
+		}
+		else
+		{
+			Result.PlaceAlpha = FMath::SmoothStep(-HandOverLength, 0.f, HandlingTime - Lift.ReleaseTime);
+			Result.Reach = 1.f - FMath::SmoothStep(0.f, LetGoTime, HandlingTime - Lift.ReleaseTime);
+		}
+	}
+	return Result;
 }
 
 void ARaftCharacter::ReleaseCarried()
 {
 	LeaveControls();
+	CancelHandling();
 	Carried.Reset();
 	PendingGive.Reset();
 }
 
-bool ARaftCharacter::FindDropSpot(FHitResult& Ground) const
+bool ARaftCharacter::FindDropPlace(FTransform& Place, USceneComponent*& Ground) const
 {
+	const ARaftModule& Module = *Carried;
+	const FRaftLift& Lift = Module.GetGrip().Ground;
+	if (!Lift.Put)
+	{
+		return false;
+	}
+	const FTransform InMotion = GetModuleInMotion(*Lift.Put, Lift.ReleaseTime) * GetMesh()->GetComponentTransform();
+	const FBox Bounds = Module.CalculateComponentsBoundingBoxInLocalSpace(/*bNonColliding=*/true);
+
+	FVector Start = InMotion.TransformPosition(Bounds.GetCenter());
+	Start.Z = GetActorLocation().Z;
 	FCollisionQueryParams Params(NAME_None, /*bTraceComplex=*/false, this);
-	Params.AddIgnoredActor(Carried.Get());
-	const FVector Start = Carried->GetReachPoint();
-	return GetWorld()->LineTraceSingleByChannel(Ground, Start, Start - FVector(0.0, 0.0, CapsuleHalfHeight * 2.0), ECC_Pawn, Params)
-		&& Ground.GetActor() && !Ground.GetActor()->IsA<ARaftModule>() && !Ground.GetActor()->IsA<ARaftSocket>();
+	Params.AddIgnoredActor(&Module);
+	FHitResult Hit;
+	if (!GetWorld()->LineTraceSingleByChannel(Hit, Start, Start - FVector(0.0, 0.0, CapsuleHalfHeight * 2.0), ECC_Pawn, Params)
+		|| !Hit.GetActor() || Hit.GetActor()->IsA<ARaftModule>() || Hit.GetActor()->IsA<ARaftSocket>())
+	{
+		return false;
+	}
+	Ground = Hit.GetActor()->GetRootComponent();
+
+	// Hareketteki duruşuna en yakın biçimde zemine yatır, tutulan yer aynı kalsın; sonra altı değene kadar indir.
+	const FVector Up = Module.GetRestUp();
+	const FQuat Rotation = FQuat::FindBetweenNormals(InMotion.GetRotation().RotateVector(Up), Hit.ImpactNormal) * InMotion.GetRotation();
+	FVector Location = InMotion.TransformPosition(Lift.GripPoint) - Rotation.RotateVector(Lift.GripPoint);
+	const double Lowest = (Bounds.GetCenter() | Up) - (Bounds.GetExtent() | Up.GetAbs());
+	const double Bottom = FMath::Max(Lowest, Up.Z > 0.5 ? -ARaftSocket::Height : Lowest); // Dik duran, yuvadaki gibi tablasına oturur; sarkan hortumu saymaz.
+	Location += Hit.ImpactNormal * (((Hit.ImpactPoint - Location) | Hit.ImpactNormal) - Bottom);
+	Place = FTransform(Rotation, Location);
+	return true;
 }
 
 void ARaftCharacter::InstallModule()
 {
 	ARaftSocket* Socket = FindSocketInReach();
-	if (!Carried.IsValid() || !Socket)
+	if (!Carried.IsValid() || !Socket || IsHandling())
+	{
+		return;
+	}
+
+	if (Socket->GetModule() || !Socket->Accepts(Carried.Get()))
 	{
 		return;
 	}
 
 	// Modülü vermek ilk basışta yalnızca uyarı gösterir, ikincisinde gerçekleşir.
-	if (Socket->LocksModule() && PendingGive != Socket && !Socket->GetModule() && Socket->Accepts(Carried.Get()))
+	if (Socket->LocksModule() && PendingGive != Socket)
 	{
 		PendingGive = Socket;
 		return;
 	}
-	if (Socket->InstallModule(Carried.Get()))
-	{
-		Carried.Reset();
-	}
+	StartHandling(EHandling::Put, *Carried, Socket->GetRootComponent(), FTransform(FVector(0.0, 0.0, ARaftSocket::Height)) * Socket->GetActorTransform(), /*bAtSocket=*/true);
 }
 
 void ARaftCharacter::ToggleBrake()
@@ -510,16 +969,147 @@ void ARaftCharacter::TakeControls(ARaftModule& Module)
 		return;
 	}
 	Controls = &Module;
+	Held = &Module;
 	ControlInput = FVector2D::ZeroVector;
+	ControlTime = 0.f;
+	ControlStart = GetActorTransform().GetRelativeTransform(Module.GetActorTransform());
+	LastLookTime = -100.0;
 
 	GetCharacterMovement()->StopMovementImmediately();
-	SetActorLocationAndRotation(Module.GetOperatorSpot() + FVector(0.f, 0.f, CapsuleHalfHeight + 3.f),
-		FRotator(0.f, Module.GetActorRotation().Yaw, 0.f), false, nullptr, ETeleportType::TeleportPhysics);
+	if (!Module.IsA<ARaftRudder>())
+	{
+		PassThrough(&Module); // Kola yetişmek için motorun dibine sokulur. Dümende ise sacına basar, oradan düşmemeli.
+	}
+	UAnimInstance* Anim = GetMesh()->GetAnimInstance();
+	if (Anim && Module.GetGrip().Operate)
+	{
+		Anim->PlaySlotAnimationAsDynamicMontage(Module.GetGrip().Operate, TEXT("DefaultSlot"), ControlBlend, ControlBlend, 1.f, /*LoopCount=*/10000);
+	}
 }
 
 void ARaftCharacter::LeaveControls()
 {
+	if (!Controls.IsValid())
+	{
+		return;
+	}
 	Controls.Reset();
+	if (UAnimInstance* Anim = GetMesh()->GetAnimInstance())
+	{
+		Anim->StopSlotAnimation(ControlBlend, TEXT("DefaultSlot"));
+	}
+}
+
+void ARaftCharacter::UpdateControls(float DeltaSeconds)
+{
+	HoldAlpha = FMath::FInterpConstantTo(HoldAlpha, IsAtControls() && ControlTime > ControlBlend * 0.5f ? 1.f : 0.f, DeltaSeconds, 1.f / HoldBlend);
+	if (!IsAtControls())
+	{
+		if (HoldAlpha == 0.f)
+		{
+			Held.Reset();
+		}
+		return;
+	}
+
+	const bool bArriving = ControlTime < ControlSlide;
+	ControlTime += DeltaSeconds;
+	if (bArriving)
+	{
+		const FTransform Module(Controls->GetActorQuat(), Controls->GetActorLocation());
+		const double Step = FMath::SmoothStep(0.0, 1.0, static_cast<double>(ControlTime / ControlSlide));
+		const FVector From = Module.TransformPosition(ControlStart.GetLocation());
+		const FVector To = Controls->GetOperatorSpot() + FVector(0.0, 0.0, CapsuleHalfHeight + 3.0);
+		const double FromYaw = GetYaw(ControlStart.GetRotation());
+		const double Turn = FRotator::NormalizeAxis(Controls->GetOperatorYaw() - FromYaw);
+		SetActorLocationAndRotation(FMath::Lerp(From, To, Step), FRotator(0.0, Module.Rotator().Yaw + FromYaw + Turn * Step, 0.0), false, nullptr, ETeleportType::TeleportPhysics);
+	}
+	Controls->UpdateHands(DeltaSeconds);
+}
+
+void ARaftCharacter::PullLever(ARaftBrake& Brake)
+{
+	StartHandling(EHandling::Use, Brake, Brake.GetRootComponent()->GetAttachParent(), Brake.GetActorTransform(), /*bAtSocket=*/true);
+}
+
+void ARaftCharacter::UpdateEye(float DeltaSeconds)
+{
+	// Üçüncü şahısta baş kameranın kendisini oynatmaz.
+	const bool bMoving = IsHandling() && HandlingTime >= 0.f;
+	const bool bAtMotor = IsAtControls() && !Controls->IsA<ARaftRudder>();
+	FVector Shift = FVector::ZeroVector;
+	if (bMoving || bAtMotor)
+	{
+		Shift = GetActorTransform().InverseTransformPosition(GetMesh()->GetBoneLocation(TEXT("head"))) - HeadRest;
+	}
+	else if (IsAtControls())
+	{
+		Shift = HelmEyeOffset;
+	}
+	ShoulderShift = FMath::VInterpTo(ShoulderShift, !bMoving && !bAtMotor ? Shift : FVector::ZeroVector, DeltaSeconds, EyeRate);
+	EyeShift = bFirstPerson ? FMath::VInterpTo(EyeShift, Shift, DeltaSeconds, EyeRate) : FVector::ZeroVector;
+
+	const bool bCarrying = Carried.IsValid() && (!IsHandling() || (Handling == EHandling::Take && HandlingTime > GetContactTime() + LookAfter));
+	HoldView = FMath::FInterpConstantTo(HoldView, bCarrying ? 1.f : 0.f, DeltaSeconds, 1.f / HoldViewTime);
+
+	AController* ViewController = GetController();
+	if (!bFirstPerson || !ViewController)
+	{
+		PitchBefore.Reset();
+		return;
+	}
+
+	// Önce ellerin işine bakar, sonra bakış eski eğimine döner.
+	const FRotator View = ViewController->GetControlRotation();
+	const FVector Eye = CameraBoom->GetComponentLocation();
+	FRotator Goal = View;
+	if (IsHandling())
+	{
+		if (!PitchBefore)
+		{
+			PitchBefore = FRotator::NormalizeAxis(View.Pitch);
+		}
+		const float WorkEnd = GetContactTime() + LookAfter + (Handling == EHandling::Use ? CastChecked<ARaftBrake>(Handled.Get())->GetLeverTime() : 0.f);
+		Goal = HandlingTime < WorkEnd ? (GetPlace().TransformPosition(GetLift().GripPoint) - Eye).Rotation() : FRotator(*PitchBefore, GetActorRotation().Yaw, 0.0);
+	}
+	else if (bAtMotor && ControlTime < TillerLook)
+	{
+		Goal = (GetMesh()->GetBoneLocation(TEXT("hand_l")) - Eye).Rotation();
+		LastLookTime = GetWorld()->GetTimeSeconds() - (ControlTime + DeltaSeconds < TillerLook ? 0.0 : 100.0);
+	}
+	else if (PitchBefore && GetWorld()->GetTimeSeconds() - LastLookTime > 0.1 && FMath::Abs(FRotator::NormalizeAxis(View.Pitch - *PitchBefore)) > 1.0)
+	{
+		Goal.Pitch = *PitchBefore;
+	}
+	else
+	{
+		PitchBefore.Reset();
+		return;
+	}
+	Goal.Pitch = FMath::Max(Goal.Pitch, MinLookPitch);
+	Goal.Roll = 0.0;
+	ViewController->SetControlRotation(FMath::RInterpTo(View, Goal, DeltaSeconds, LookRate));
+}
+
+void ARaftCharacter::UpdateArms()
+{
+	const USkeletalMeshComponent* Body = GetMesh();
+	const bool bOwnView = Body->bOwnerNoSee;
+	const FVector Offset = bOwnView ? Body->GetRelativeTransform().InverseTransformVector(HoldViewOffset) * FMath::SmoothStep(0.f, 1.f, HoldView) : FVector::ZeroVector;
+
+	Arms->SetVisibility(bOwnView && (Carried.IsValid() || Held.IsValid() || IsHandling()));
+	if (Arms->IsVisible())
+	{
+		FTransform Eye = FollowCamera->GetComponentTransform().GetRelativeTransform(Body->GetComponentTransform());
+		Eye.AddToTranslation(-Offset);
+		Arms->SetRelativeLocation(Offset);
+		Arms->Follow(*Body, Body->GetRelativeTransform().InverseTransformVector(ShoulderShift) - Offset, Eye, FMath::Tan(FMath::DegreesToRadians(FollowCamera->FieldOfView * 0.5)) / FollowCamera->AspectRatio);
+	}
+	if (ARaftModule* Module = Carried.Get())
+	{
+		const FQuat Bone = Body->GetSocketTransform(FRaftHandOver::ModuleBone, RTS_Component).GetRotation();
+		Module->SetActorRelativeLocation(Bone.UnrotateVector(Offset));
+	}
 }
 
 void ARaftCharacter::DriveRaft(float DeltaSeconds)
@@ -556,6 +1146,7 @@ void ARaftCharacter::DriveRaft(float DeltaSeconds)
 void ARaftCharacter::PlaceOnRaft()
 {
 	LeaveControls();
+	CancelHandling();
 	GetCharacterMovement()->StopMovementImmediately();
 	SetBase(static_cast<FMovementBaseInterfaceData*>(nullptr)); // Yoksa salın ışınlandığı mesafe bir sonraki karede karaktere de uygulanır.
 	SetActorLocation(Raft->GetDeckLocation() + FVector(0.f, 0.f, CapsuleHalfHeight + 5.f), false, nullptr, ETeleportType::TeleportPhysics);

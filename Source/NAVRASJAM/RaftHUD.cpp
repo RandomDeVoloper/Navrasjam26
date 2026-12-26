@@ -95,6 +95,12 @@ void ARaftHUD::DrawModules(const ARaftCharacter& Player, const AOceanDriftPlank&
 				State = *It == Player.GetCarriedModule() ? TEXT("elinde") : TEXT("yerde");
 				Color = Held;
 			}
+			else if (It->IsAttachedTo(&Raft))
+			{
+				// Sal modül listesini kendi karesinde yeniler; yeni takılan bir kare "YOK" görünmesin.
+				State = TEXT("takılı");
+				Color = FLinearColor::White;
+			}
 		}
 		DrawLabel(Name, 0.03f, Y, 18, FLinearColor::White, false);
 		DrawLabel(State, 0.09f, Y, 18, Color, false);
