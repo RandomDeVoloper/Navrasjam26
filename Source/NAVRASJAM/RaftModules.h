@@ -43,7 +43,7 @@ public:
 	/** Modülü kullanan oyuncunun ayak bastığı yer, dünya konumu. */
 	virtual FVector GetOperatorSpot() const { return GetActorLocation(); }
 
-	/** Salın kıçından sarkar, bu yüzden yalnızca kendisi için ayrılmış yuvaya takılır. */
+	/** Yalnızca kendisi için ayrılmış yuvaya takılır. */
 	virtual bool NeedsOwnSocket() const { return false; }
 
 	/** Sökülünce kaybolan yetenek ("yön kontrolü"). Modülü vermeden önce oyuncuya gösterilir. */
@@ -63,7 +63,7 @@ public:
 	/** Uzaklık ölçülen nokta: takılıysa yuvası, değilse gövdesinin ortası. */
 	FVector GetReachPoint() const;
 
-	/** Elde ve yerde duruşu: kıçtan sarkan modüller yan yatar. */
+	/** Elde ve yerde duruşu: kendi yuvası olan büyük modüller yan yatar. */
 	FQuat GetRestRotation() const;
 
 	/** Gövdeyi saran kutu, GetRestRotation ile döndürülmüş. */
@@ -151,7 +151,7 @@ private:
 	float Spin = 0.f;
 };
 
-/** Dümen: simit, itme çubuğu ve kıçtaki yön kanadı birlikte hareket eder. Su akmıyorsa döndürmez. */
+/** Dümen dolabı ve simidi. Salın kıçındaki kanadı çevirir. Su akmıyorsa döndürmez. */
 UCLASS()
 class NAVRASJAM_API ARaftRudder : public ARaftModule
 {
@@ -170,7 +170,7 @@ public:
 	virtual FVector GetOperatorSpot() const override;
 	virtual bool NeedsOwnSocket() const override { return true; }
 
-	/** Dümen açısı (derece). Artı değer ileri giderken salı sağa döndürür; simit, çubuk ve kanat buna uyar. */
+	/** Dümen açısı (derece). Artı değer ileri giderken salı sağa döndürür; simit ve salın kıçındaki kanat buna uyar. */
 	UFUNCTION(BlueprintCallable, Category = "Modül")
 	void SetSteerAngle(float NewAngle);
 
@@ -179,6 +179,9 @@ public:
 
 	/** Dümenin iki yana en çok açısı (derece). */
 	static constexpr float MaxSteerAngle = 35.f;
+
+	/** Dümenin motora verdiği açı (derece). Motor da döndüğü için sal yavaşken de çevrilir. */
+	float GetMotorAngle() const { return SteerAngle * MotorRatio; }
 
 protected:
 	virtual void UpdateParts() override;
@@ -189,12 +192,6 @@ protected:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Modül")
 	TObjectPtr<UStaticMeshComponent> Wheel;
 
-	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Modül")
-	TObjectPtr<UStaticMeshComponent> Link;
-
-	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Modül")
-	TObjectPtr<UStaticMeshComponent> Blade;
-
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Modül", meta = (ClampMin = "-35", ClampMax = "35"))
 	float SteerAngle = 0.f;
 
@@ -202,9 +199,13 @@ protected:
 	UPROPERTY(EditAnywhere, Category = "Modül", meta = (ClampMin = "0"))
 	float WheelRatio = 8.f;
 
+	/** Dümen 1 derece dönerken motor kaç derece döner. */
+	UPROPERTY(EditAnywhere, Category = "Modül", meta = (ClampMin = "0", ClampMax = "1"))
+	float MotorRatio = 1.f;
+
 	/** Kanadın suyu tutma gücü (1/sn). Yükseldikçe sal daha keskin döner. */
 	UPROPERTY(EditAnywhere, Category = "Modül", meta = (ClampMin = "0"))
-	float BladeGrip = 0.25f;
+	float BladeGrip = 0.5f;
 };
 
 /** Su freni: kademeli kol. Çekiliyken salı akıntıya ve motora karşı tutar. */

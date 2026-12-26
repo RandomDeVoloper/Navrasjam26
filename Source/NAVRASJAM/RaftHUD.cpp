@@ -63,7 +63,11 @@ void ARaftHUD::DrawHUD()
 		const int32 Percent = Motor ? FMath::RoundToInt(Motor->GetThrottle() * 100.f) : 0;
 		const FString Throttle = !Motor ? FString(TEXT("Motor yok")) : Percent == 0 ? FString(TEXT("Boşta"))
 			: FString::Printf(TEXT("%s %%%d"), Percent > 0 ? TEXT("İleri") : TEXT("Geri"), FMath::Abs(Percent));
-		DrawLabel(FString::Printf(TEXT("%s      Hız %.1f m/s"), *Throttle, Raft->GetVelocity().Size2D() / 100.f), 0.5f, 0.84f, 24, FLinearColor::White, true);
+		DrawLabel(FString::Printf(TEXT("%s      Hız %.1f m/s"), *Throttle, Raft->GetVelocity().Size2D() / 100.f), 0.5f, 0.83f, 24, FLinearColor::White, true);
+		if (const ARaftRudder* Rudder = Raft->FindModule<ARaftRudder>())
+		{
+			DrawRudder(*Rudder);
+		}
 	}
 }
 
@@ -117,6 +121,26 @@ void ARaftHUD::DrawCurrent(const AOceanDriftPlank& Raft)
 	Line(Tip, Head - Side * 15.f * Scale);
 
 	DrawLabel(FString::Printf(TEXT("Akıntı %.1f m/s"), Current.Size2D() / 100.f), 0.5f, 0.11f, 16, Color, true);
+}
+
+void ARaftHUD::DrawRudder(const ARaftRudder& Rudder)
+{
+	const float Scale = Canvas->SizeY / 1080.f;
+	const FVector2D Center(Canvas->SizeX * 0.5f, Canvas->SizeY * 0.878f);
+	const float HalfWidth = 130.f * Scale;
+	const float Offset = HalfWidth * Rudder.GetSteerAngle() / ARaftRudder::MaxSteerAngle;
+
+	const auto Tick = [&](float X, float HalfHeight, const FLinearColor& Color, float Thickness)
+	{
+		DrawLine(Center.X + X, Center.Y - HalfHeight * Scale, Center.X + X, Center.Y + HalfHeight * Scale, Color, Thickness * Scale);
+	};
+	const FLinearColor Track(1.f, 1.f, 1.f, 0.45f);
+	DrawLine(Center.X - HalfWidth, Center.Y, Center.X + HalfWidth, Center.Y, Track, 3.f * Scale);
+	Tick(-HalfWidth, 6.f, Track, 3.f);
+	Tick(HalfWidth, 6.f, Track, 3.f);
+	Tick(0.f, 6.f, Track, 3.f);
+	DrawLine(Center.X, Center.Y, Center.X + Offset, Center.Y, Held, 7.f * Scale);
+	Tick(Offset, 11.f, Held, 7.f);
 }
 
 void ARaftHUD::DrawLabel(const FString& Text, float X, float Y, int32 FontSize, const FLinearColor& Color, bool bCentered)

@@ -38,6 +38,9 @@ public:
 	/** Modüllerin kuvvet uyguladığı fizik gövdesi. */
 	UStaticMeshComponent* GetBody() const { return PlankMesh; }
 
+	/** Dümen kanadının dünya konumu. Dümen salı buradan döndürür. */
+	FVector GetRudderLocation() const;
+
 	/** Suya göre ileri hız (cm/sn), geri giderken eksi. Akıntıyla sürüklenmek hız sayılmaz. */
 	UFUNCTION(BlueprintPure, Category = "Sürüş")
 	float GetSpeedThroughWater() const;
@@ -60,6 +63,9 @@ public:
 
 	/** Suyun yatay hızı ne kadar çabuk söndürdüğü (1/sn). Tahtanın batan kısmı kadar etkilidir. */
 	float GetDragRate() const;
+
+	/** Salı bir noktasından yana iter: burnu döner ama devrilmez, kuvvet ağırlık merkezinin hizasına alınır. */
+	void PushSideways(const FVector& Force, const FVector& Location);
 
 	/** Sala takılı modüller. Her karede yenilenir. */
 	const TArray<TObjectPtr<ARaftModule>>& GetModules() const { return Modules; }
@@ -91,6 +97,13 @@ protected:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Plank")
 	TObjectPtr<UCameraComponent> FollowCamera;
 
+	/** Kıçtaki dümen kanadının braketi. Kanat salın parçasıdır: dümen sökülünce de yerinde durur. */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Plank")
+	TObjectPtr<UStaticMeshComponent> RudderMount;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Plank")
+	TObjectPtr<UStaticMeshComponent> RudderBlade;
+
 	/** Tahtanın boyutu (cm). */
 	UPROPERTY(EditAnywhere, Category = "Plank", meta = (ClampMin = "1"))
 	FVector PlankSize = FVector(400.0, 160.0, 24.0);
@@ -121,7 +134,11 @@ protected:
 
 	/** Sal suda ilerlerken yana kaymaya karşı direnç. 0 ise dönüşte buzdaymış gibi savrulur. */
 	UPROPERTY(EditAnywhere, Category = "Sürüş", meta = (ClampMin = "0"))
-	float KeelGrip = 0.002f;
+	float KeelGrip = 0.004f;
+
+	/** Dönüşte savrulma ivmesinin bu oranı kadar içe yatar. 0 ise yatmaz. */
+	UPROPERTY(EditAnywhere, Category = "Sürüş", meta = (ClampMin = "0", ClampMax = "1"))
+	float TurnLean = 0.1f;
 
 	/** Play'de kamera tahtayı takip etsin mi. */
 	UPROPERTY(EditAnywhere, Category = "Camera")
@@ -150,6 +167,9 @@ private:
 
 	/** Takılı modülleri bulur ve çalıştırır. */
 	void DriveModules(float DeltaSeconds);
+
+	/** Salı dönüşün içine yatırır. */
+	void LeanIntoTurn();
 
 	UPROPERTY(Transient)
 	TArray<TObjectPtr<ARaftModule>> Modules;

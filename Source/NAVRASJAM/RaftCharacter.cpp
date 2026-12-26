@@ -36,6 +36,11 @@ namespace
 	constexpr float MinPitch = -75.f;
 	constexpr float FirstPersonMaxPitch = 85.f;
 
+	// Kameranın dönüşe yetişme ve ortalanma hızları (1/sn).
+	constexpr float SwingRate = 6.f;
+	constexpr float RollRate = 5.f;
+	constexpr float RecenterRate = 2.5f;
+
 	// Taşınan modülün ortası kapsül merkezinin bu kadar altında durur (cm).
 	constexpr float CarryDrop = 10.f;
 
@@ -195,6 +200,10 @@ void ARaftCharacter::Move(const FInputActionValue& Value)
 void ARaftCharacter::Look(const FInputActionValue& Value)
 {
 	const FVector2D Axis = Value.Get<FVector2D>();
+	if (!Axis.IsNearlyZero())
+	{
+		LastLookTime = GetWorld()->GetTimeSeconds();
+	}
 	AddControllerYawInput(Axis.X);
 	AddControllerPitchInput(Axis.Y);
 }
@@ -217,6 +226,7 @@ void ARaftCharacter::Tick(float DeltaSeconds)
 	Super::Tick(DeltaSeconds);
 
 	UpdateView(DeltaSeconds);
+	UpdateTurnView(DeltaSeconds);
 	DriveRaft(DeltaSeconds);
 
 	if (PendingGive.IsValid() && (!Carried.IsValid() || FindSocketInReach() != PendingGive.Get()))
@@ -263,6 +273,38 @@ void ARaftCharacter::UpdateView(float DeltaSeconds)
 	// Kol bir engele çarpıp kısaldığında da geçerli olsun diye gerçek mesafeye bakıyoruz.
 	const float CameraDistance = FVector::Dist(FollowCamera->GetComponentLocation(), CameraBoom->GetComponentLocation());
 	GetMesh()->SetOwnerNoSee(FMath::Min(CameraDistance, CameraBoom->TargetArmLength) < HideMeshDistance);
+}
+
+void ARaftCharacter::UpdateTurnView(float DeltaSeconds)
+{
+	AController* ViewController = GetController();
+	if (!ViewController || !Raft.IsValid())
+	{
+		return;
+	}
+
+	// Hareket bileşeni kamerayı salla birebir döndürür; o zaman sal ekranda hiç dönmüyormuş gibi durur.
+	// Dönüş hızıyla orantılı geride kalınca salın burnu önce savrulur, kamera arkasından yetişir.
+	const bool bDriving = IsAtControls();
+	const float TurnRate = FMath::RadiansToDegrees(Raft->GetBody()->GetPhysicsAngularVelocityInRadians().Z);
+	const float SwingTarget = bDriving ? FMath::Clamp(-TurnRate * TurnLag, -MaxTurnSwing, MaxTurnSwing) : 0.f;
+	const float LastSwing = TurnSwing;
+	TurnSwing = FMath::Lerp(TurnSwing, SwingTarget, 1.f - FMath::Exp(-SwingRate * DeltaSeconds));
+
+	FRotator View = ViewController->GetControlRotation();
+	View.Yaw += TurnSwing - LastSwing;
+	if (bDriving && GetWorld()->GetTimeSeconds() - LastLookTime > RecenterDelay)
+	{
+		const float Off = FRotator::NormalizeAxis(View.Yaw - TurnSwing - Raft->GetActorRotation().Yaw);
+		View.Yaw -= Off * (1.f - FMath::Exp(-RecenterRate * DeltaSeconds));
+	}
+	ViewController->SetControlRotation(View);
+
+	// Ufuk dümenle aynı anda yatar: sal daha dönmeye başlamadan tuşun karşılığı görünür.
+	const ARaftRudder* Rudder = Cast<ARaftRudder>(Controls.Get());
+	const float RollTarget = Rudder ? SteerRoll * Rudder->GetSteerAngle() / ARaftRudder::MaxSteerAngle : 0.f;
+	ViewRoll = FMath::Lerp(ViewRoll, RollTarget, 1.f - FMath::Exp(-RollRate * DeltaSeconds));
+	FollowCamera->SetRelativeRotation(FRotator(0.f, 0.f, ViewRoll));
 }
 
 bool ARaftCharacter::CanJumpInternal_Implementation() const
@@ -517,4 +559,12 @@ void ARaftCharacter::PlaceOnRaft()
 	GetCharacterMovement()->StopMovementImmediately();
 	SetBase(static_cast<FMovementBaseInterfaceData*>(nullptr)); // Yoksa salın ışınlandığı mesafe bir sonraki karede karaktere de uygulanır.
 	SetActorLocation(Raft->GetDeckLocation() + FVector(0.f, 0.f, CapsuleHalfHeight + 5.f), false, nullptr, ETeleportType::TeleportPhysics);
+
+	// Kamera salın önüne bakarak başlar, yarım kalan savrulma taşınmaz.
+	TurnSwing = 0.f;
+	ViewRoll = 0.f;
+	if (AController* ViewController = GetController())
+	{
+		ViewController->SetControlRotation(FRotator(ViewController->GetControlRotation().Pitch, Raft->GetActorRotation().Yaw, 0.f));
+	}
 }

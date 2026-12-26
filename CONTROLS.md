@@ -13,7 +13,7 @@ Aşağıdaki izometrik bölümler `BP_ThirdPersonCharacter` içindir, burada ge�
 | Giriş | Ne yapar |
 |---|---|
 | **W A S D** | Kameranın baktığı yöne göre yürür. |
-| Fare | Kamerayı çevirir. |
+| Fare | Kamerayı çevirir. Dümende veya motorda fare 1,5 saniye durunca kamera salın önüne döner. |
 | **Space** | Zıplama. |
 | **C** | Üçüncü şahıs ↔ birinci şahıs. |
 | **E** | Dümene ya da motorun başına geçer, tekrar basınca bırakır. Fren kolunu çeker ve bırakır. |
@@ -26,14 +26,14 @@ Dümen veya motorun başındayken:
 | Giriş | Ne yapar |
 |---|---|
 | **W / S** | İleri ve geri gaz. Bırakınca kol olduğu yerde kalır. Boşta durur, ters yöne geçmek için tuşa yeniden basılır. |
-| **A / D** | Dümeni sola ve sağa çevirir, bırakınca ortaya döner. Yalnızca dümenin başında. |
+| **A / D** | Dümeni sola ve sağa çevirir, bırakınca ortaya döner. Yalnızca dümenin başında. Kamera dönüşe katılır, ufuk yatar, ekranın altındaki çubuk dümen açısını gösterir. |
 | **Left Shift** | Freni çeker ve bırakır. |
 
 Modül yalnızca yuvasına takılıyken çalışır:
 
 | Modül | Takılıyken | Sökülünce |
 |---|---|---|
-| Dümen | Salı döndürür. Sal suda ilerlemiyorsa etkisi azdır. | Döndürülemez, motor ve fren çalışmaya devam eder. |
+| Dümen | Salı döndürür, motoru da birlikte çevirir. Gaz kapalı ve sal duruyorsa etkisi azdır. | Döndürülemez, motor ve fren çalışmaya devam eder. |
 | Motor | Salı ileri ve geri iter, bataryaya bağlı değildir. | İtme durur, sal akıntıyla sürüklenir. |
 | Fren | Salı neredeyse durdurur. | Yavaşlatılamaz; çekili fren de o anda bırakılır. |
 | Batarya | Salın ışığını ve ekrandaki akıntı okunu besler. | Işık ve ok kapanır. |

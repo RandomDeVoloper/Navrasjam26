@@ -96,6 +96,22 @@ protected:
 	UPROPERTY(EditAnywhere, Category = "Kamera", meta = (ClampMin = "0", ClampMax = "85"))
 	float ThirdPersonMaxPitch = 15.f;
 
+	/** Kumandada kameranın salın dönüşünü geriden izleme süresi (sn). Uzadıkça sal ekranda daha çok savrulur. */
+	UPROPERTY(EditAnywhere, Category = "Kamera", meta = (ClampMin = "0", ClampMax = "2"))
+	float TurnLag = 0.6f;
+
+	/** Sal dönerken kameranın en çok geride kalması (derece). */
+	UPROPERTY(EditAnywhere, Category = "Kamera", meta = (ClampMin = "0", ClampMax = "60"))
+	float MaxTurnSwing = 24.f;
+
+	/** Dümen sonuna kadar çevrilince ufkun yatması (derece). Mide bulandırırsa 0 yap. */
+	UPROPERTY(EditAnywhere, Category = "Kamera", meta = (ClampMin = "0", ClampMax = "15"))
+	float SteerRoll = 4.f;
+
+	/** Fare bu kadar durunca kumandadaki kamera salın önüne döner (sn). */
+	UPROPERTY(EditAnywhere, Category = "Kamera", meta = (ClampMin = "0"))
+	float RecenterDelay = 1.5f;
+
 	/** Karakter güvertenin bu kadar altına düşerse sala geri konur (cm). */
 	UPROPERTY(EditAnywhere, Category = "Sal", meta = (ClampMin = "50"))
 	float FallResetDepth = 300.f;
@@ -114,7 +130,7 @@ protected:
 
 	/** Dümenin dönme hızı (derece/sn). */
 	UPROPERTY(EditAnywhere, Category = "Sal", meta = (ClampMin = "1"))
-	float SteerSpeed = 30.f;
+	float SteerSpeed = 60.f;
 
 	UPROPERTY(EditAnywhere, Category = "Input")
 	FKey InteractKey = EKeys::E;
@@ -159,6 +175,9 @@ private:
 	void ApplyMovementMode();
 	void UpdateView(float DeltaSeconds);
 
+	/** Kumandadayken kamerayı dönüşe katar: sal savrulur, ufuk yatar. Bırakınca yumuşakça sıfırlanır. */
+	void UpdateTurnView(float DeltaSeconds);
+
 	void Interact();
 	void InstallModule();
 
@@ -198,6 +217,14 @@ private:
 	bool bThrottleInNeutral = false;
 
 	float RestartHeld = 0.f;
+
+	/** Kameranın salın gerisinde kaldığı açı (derece). Kontrol açısına eklenmiş durumda. */
+	float TurnSwing = 0.f;
+
+	/** Kameranın şu anki yatması (derece). */
+	float ViewRoll = 0.f;
+
+	double LastLookTime = -100.0;
 
 	TWeakObjectPtr<AOceanDriftPlank> Raft;
 
