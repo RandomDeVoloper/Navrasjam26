@@ -468,6 +468,9 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Yuva")
 	bool LocksModule() const { return bLocksModule; }
 
+	/** Yuvanın kabul ettiği modül türü. Boşsa kıçtan sarkmayan her modül olur. */
+	TSubclassOf<ARaftModule> GetAcceptedModule() const { return AcceptedModule; }
+
 	/** Modülü yuvadan ayırır ve döndürür; modül olduğu yerde kalır. */
 	UFUNCTION(BlueprintCallable, Category = "Yuva")
 	ARaftModule* RemoveModule();

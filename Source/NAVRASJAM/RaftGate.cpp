@@ -181,19 +181,31 @@ bool ARaftGate::HoldRaft(const AOceanDriftPlank& HeldRaft) const
 	return Offset.Size2D() < MooredDistance;
 }
 
-FString ARaftGate::GetObjective(const ARaftCharacter& Player) const
+ERaftGatePhase ARaftGate::GetPhase(const ARaftCharacter& Player) const
 {
 	if (State.bDone)
 	{
-		return DoneText;
+		return ERaftGatePhase::Done;
 	}
 	if (State.bReleased)
 	{
-		return RouteText;
+		return ERaftGatePhase::Route;
 	}
 	if (State.Openness > 0.f)
 	{
-		return OpenText;
+		return ERaftGatePhase::Opening;
 	}
-	return bMoored || (Socket && Socket->Accepts(Player.GetCarriedModule())) ? GiveText : ApproachText;
+	return bMoored || (Socket && Socket->Accepts(Player.GetCarriedModule())) ? ERaftGatePhase::Give : ERaftGatePhase::Approach;
+}
+
+FString ARaftGate::GetObjective(const ARaftCharacter& Player) const
+{
+	switch (GetPhase(Player))
+	{
+	case ERaftGatePhase::Done: return DoneText;
+	case ERaftGatePhase::Route: return RouteText;
+	case ERaftGatePhase::Opening: return OpenText;
+	case ERaftGatePhase::Give: return GiveText;
+	default: return ApproachText;
+	}
 }

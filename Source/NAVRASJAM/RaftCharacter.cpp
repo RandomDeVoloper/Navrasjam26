@@ -22,8 +22,10 @@
 #include "RaftAnimInstance.h"
 #include "RaftArmsComponent.h"
 #include "RaftCheckpoint.h"
+#include "RaftDashHUD.h"
 #include "RaftHUD.h"
 #include "RaftModules.h"
+#include "RaftSettings.h"
 #include "UObject/ConstructorHelpers.h"
 
 namespace
@@ -224,7 +226,7 @@ void ARaftCharacter::PawnClientRestart()
 	Super::PawnClientRestart();
 
 	APlayerController* PlayerController = Cast<APlayerController>(GetController());
-	if (PlayerController)
+	if (PlayerController && !PlayerController->GetHUD<ARaftDashHUD>())
 	{
 		PlayerController->ClientSetHUD(ARaftHUD::StaticClass());
 	}
@@ -282,7 +284,7 @@ void ARaftCharacter::Move(const FInputActionValue& Value)
 
 void ARaftCharacter::Look(const FInputActionValue& Value)
 {
-	const FVector2D Axis = Value.Get<FVector2D>();
+	const FVector2D Axis = Value.Get<FVector2D>() * URaftSettings::Get().LookSpeed;
 	if (!Axis.IsNearlyZero())
 	{
 		LastLookTime = GetWorld()->GetTimeSeconds();
@@ -377,7 +379,8 @@ void ARaftCharacter::UpdateTurnView(float DeltaSeconds)
 	// Dönüş hızıyla orantılı geride kalınca salın burnu önce savrulur, kamera arkasından yetişir.
 	const bool bDriving = IsAtControls();
 	const float TurnRate = FMath::RadiansToDegrees(Raft->GetBody()->GetPhysicsAngularVelocityInRadians().Z);
-	const float SwingTarget = bDriving ? FMath::Clamp(-TurnRate * TurnLag, -MaxTurnSwing, MaxTurnSwing) : 0.f;
+	const bool bSway = URaftSettings::Get().bCameraSway;
+	const float SwingTarget = bDriving && bSway ? FMath::Clamp(-TurnRate * TurnLag, -MaxTurnSwing, MaxTurnSwing) : 0.f;
 	const float LastSwing = TurnSwing;
 	TurnSwing = FMath::Lerp(TurnSwing, SwingTarget, 1.f - FMath::Exp(-SwingRate * DeltaSeconds));
 
@@ -396,7 +399,7 @@ void ARaftCharacter::UpdateTurnView(float DeltaSeconds)
 
 	// Ufuk dümenle aynı anda yatar: sal daha dönmeye başlamadan tuşun karşılığı görünür.
 	const ARaftRudder* Rudder = Cast<ARaftRudder>(Controls.Get());
-	const float RollTarget = Rudder ? SteerRoll * Rudder->GetSteerAngle() / ARaftRudder::MaxSteerAngle : 0.f;
+	const float RollTarget = Rudder && bSway ? SteerRoll * Rudder->GetSteerAngle() / ARaftRudder::MaxSteerAngle : 0.f;
 	ViewRoll = FMath::Lerp(ViewRoll, RollTarget, 1.f - FMath::Exp(-RollRate * DeltaSeconds));
 	FollowCamera->SetRelativeRotation(FRotator(0.f, 0.f, ViewRoll));
 }

@@ -81,6 +81,9 @@ public:
 
 	const AOceanDriftPlank* GetRaft() const { return Raft.Get(); }
 
+	/** Kayıt noktasına dönme tuşu ne kadar basılı tutuldu, 0..1. */
+	float GetRestartAlpha() const { return RestartHoldTime > 0.f ? FMath::Clamp(RestartHeld / RestartHoldTime, 0.f, 1.f) : 0.f; }
+
 protected:
 	virtual void BeginPlay() override;
 	virtual bool CanJumpInternal_Implementation() const override;
