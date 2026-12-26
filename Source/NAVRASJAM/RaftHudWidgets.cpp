@@ -15,6 +15,7 @@
 #include "Components/Overlay.h"
 #include "Components/OverlaySlot.h"
 #include "Components/SafeZone.h"
+#include "Components/SafeZoneSlot.h"
 #include "Components/SizeBox.h"
 #include "Components/TextBlock.h"
 #include "Components/VerticalBox.h"
@@ -1073,13 +1074,25 @@ UWidget* URaftHudRoot::BuildContent()
 	UOverlay* Layers = WidgetTree->ConstructWidget<UOverlay>();
 
 	Markers = WidgetTree->ConstructWidget<URaftGuideMarkers>();
-	Layers->AddChildToOverlay(Markers);
+	if (UOverlaySlot* MarkersSlot = Layers->AddChildToOverlay(Markers))
+	{
+		MarkersSlot->SetHorizontalAlignment(HAlign_Fill);
+		MarkersSlot->SetVerticalAlignment(VAlign_Fill);
+	}
 
 	USafeZone* Safe = WidgetTree->ConstructWidget<USafeZone>();
-	Layers->AddChildToOverlay(Safe);
+	if (UOverlaySlot* SafeSlot = Layers->AddChildToOverlay(Safe))
+	{
+		SafeSlot->SetHorizontalAlignment(HAlign_Fill);
+		SafeSlot->SetVerticalAlignment(VAlign_Fill);
+	}
 
 	UCanvasPanel* Canvas = WidgetTree->ConstructWidget<UCanvasPanel>();
-	Safe->AddChild(Canvas);
+	if (USafeZoneSlot* CanvasSlot = Cast<USafeZoneSlot>(Safe->AddChild(Canvas)))
+	{
+		CanvasSlot->SetHorizontalAlignment(HAlign_Fill);
+		CanvasSlot->SetVerticalAlignment(VAlign_Fill);
+	}
 
 	ModuleStatus = WidgetTree->ConstructWidget<URaftModuleStatus>();
 	Place(Canvas, ModuleStatus, FVector2D(0.0, 0.0), FVector2D(28.0, 28.0));
