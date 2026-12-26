@@ -180,6 +180,9 @@ public:
 	/** Dümenin iki yana en çok açısı (derece). */
 	static constexpr float MaxSteerAngle = 35.f;
 
+	/** Dümenin motora verdiği açı (derece). Motor da döndüğü için sal yavaşken de çevrilir. */
+	float GetMotorAngle() const { return SteerAngle * MotorRatio; }
+
 protected:
 	virtual void UpdateParts() override;
 
@@ -196,9 +199,13 @@ protected:
 	UPROPERTY(EditAnywhere, Category = "Modül", meta = (ClampMin = "0"))
 	float WheelRatio = 8.f;
 
+	/** Dümen 1 derece dönerken motor kaç derece döner. */
+	UPROPERTY(EditAnywhere, Category = "Modül", meta = (ClampMin = "0", ClampMax = "1"))
+	float MotorRatio = 1.f;
+
 	/** Kanadın suyu tutma gücü (1/sn). Yükseldikçe sal daha keskin döner. */
 	UPROPERTY(EditAnywhere, Category = "Modül", meta = (ClampMin = "0"))
-	float BladeGrip = 0.25f;
+	float BladeGrip = 0.5f;
 };
 
 /** Su freni: kademeli kol. Çekiliyken salı akıntıya ve motora karşı tutar. */

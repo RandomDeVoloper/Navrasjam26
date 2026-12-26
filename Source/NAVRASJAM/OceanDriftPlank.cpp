@@ -35,6 +35,9 @@ namespace
 	// Dümen kanadının mili, salın ortasına göre: kıç kenarının hemen dışında, motorun yanında (cm).
 	const FVector RudderLocation(-500.0, 280.0, 29.0);
 
+	// Dönüşte en çok bu kadar yatar, yoksa güverte suya dalar (radyan, ~3 derece).
+	constexpr double MaxLean = 0.05;
+
 	// Güvertenin ortasına ulaşan sıçramanın kenardakine oranı.
 	constexpr float CenterSplash = 0.3f;
 }
@@ -252,20 +255,56 @@ void AOceanDriftPlank::DriveModules(float DeltaSeconds)
 			Modules.Add(Module);
 		}
 	}
+	// Kanat ve motor simidi izler. Dümen takılı değilse ortada dururlar.
+	const ARaftRudder* Rudder = FindModule<ARaftRudder>();
+	RudderBlade->SetRelativeRotation(FRotator(0.f, Rudder ? -Rudder->GetSteerAngle() : 0.f, 0.f));
+	if (ARaftMotor* Motor = FindModule<ARaftMotor>())
+	{
+		Motor->SetSteerAngle(Rudder ? Rudder->GetMotorAngle() : 0.f);
+	}
+
 	for (ARaftModule* Module : Modules)
 	{
 		Module->DriveRaft(*this, DeltaSeconds);
 	}
-
-	// Kanat simidi izler. Dümen takılı değilse ortada durur.
-	const ARaftRudder* Rudder = FindModule<ARaftRudder>();
-	RudderBlade->SetRelativeRotation(FRotator(0.f, Rudder ? -Rudder->GetSteerAngle() : 0.f, 0.f));
+	LeanIntoTurn();
 
 	// İlerleyen gövde yana kaymaya direnir, böylece sal burnunun baktığı yöne gider.
+	// Kuvvet suya göre hıza diktir: hızı yalnızca döndürür, dönüşte fren yapmaz.
+	const FVector Forward = PlankMesh->GetForwardVector().GetSafeNormal2D();
 	const FVector Right = PlankMesh->GetRightVector().GetSafeNormal2D();
-	const double SideSpeed = (PlankMesh->GetPhysicsLinearVelocity() - GetDriftVelocity()) | Right;
-	const double Grip = FMath::Min(KeelGrip * FMath::Abs(GetSpeedThroughWater()), 2.0);
-	PlankMesh->AddForce(-Right * SideSpeed * Grip, NAME_None, /*bAccelChange=*/true);
+	const FVector Flow = PlankMesh->GetPhysicsLinearVelocity() - GetDriftVelocity();
+	const double Ahead = Flow | Forward;
+	const double Side = Flow | Right;
+	const double Speed = FMath::Sqrt(Ahead * Ahead + Side * Side);
+	if (Speed > 1.0)
+	{
+		const double Grip = FMath::Min(KeelGrip * FMath::Abs(Ahead), 2.0) * Side / Speed;
+		PlankMesh->AddForce((Forward * Side * FMath::Sign(Ahead) - Right * FMath::Abs(Ahead)) * Grip, NAME_None, /*bAccelChange=*/true);
+	}
+}
+
+void AOceanDriftPlank::PushSideways(const FVector& Force, const FVector& Location)
+{
+	const FVector Up = PlankMesh->GetUpVector();
+	const FVector Level = Location + Up * ((PlankMesh->GetCenterOfMass() - Location) | Up);
+	PlankMesh->AddForceAtLocation(Force, Level);
+}
+
+void AOceanDriftPlank::LeanIntoTurn()
+{
+	const double Gravity = -GetWorld()->GetGravityZ();
+	const double Turn = GetSpeedThroughWater() * PlankMesh->GetPhysicsAngularVelocityInRadians().Z;
+	double Lean = FMath::Clamp(TurnLean * Turn / Gravity, -MaxLean, MaxLean);
+
+	// Dalga salı zaten o yana yatırdıysa bırakır. Yoksa kenar suya gömülünce doğrultan kuvvet yetmez, sal devrilir.
+	const double Tilt = -PlankMesh->GetRightVector().Z * FMath::Sign(Lean);
+	Lean *= 1.0 - FMath::Clamp(Tilt / (2.0 * MaxLean), 0.0, 1.0);
+
+	// Suyun 1 radyan yatışı geri doğrultma ivmesi: örnek noktalar genişliğin çeyreğinde durur,
+	// (g·ρsu·L·W·(W/4)²) / (ρtahta·L·W·H·W²/12) = 0.75·g·ρsu / (ρtahta·H).
+	const double Stiffness = 0.75 * Gravity * SeaWaterDensity / (WoodDensity * PlankSize.Z);
+	PlankMesh->AddTorqueInRadians(-PlankMesh->GetForwardVector() * Lean * Stiffness, NAME_None, /*bAccelChange=*/true);
 }
 
 void AOceanDriftPlank::Tick(float DeltaSeconds)

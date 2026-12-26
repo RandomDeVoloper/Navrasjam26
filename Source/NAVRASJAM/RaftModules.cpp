@@ -134,7 +134,10 @@ void ARaftMotor::DriveRaft(AOceanDriftPlank& Raft, float DeltaSeconds)
 	UStaticMeshComponent* RaftBody = Raft.GetBody();
 	const double Power = Spin < 0.f ? Spin * ReversePower : Spin;
 	const double Force = Power * MaxSpeed * Raft.GetDragRate() * RaftBody->GetMass();
-	RaftBody->AddForceAtLocation(Propeller->GetForwardVector().GetSafeNormal2D() * Force, Propeller->GetComponentLocation());
+	const FVector Push = Propeller->GetForwardVector().GetSafeNormal2D() * Force;
+	const FVector Ahead = Push.ProjectOnToNormal(RaftBody->GetForwardVector().GetSafeNormal2D());
+	RaftBody->AddForceAtLocation(Ahead, Propeller->GetComponentLocation());
+	Raft.PushSideways(Push - Ahead, Propeller->GetComponentLocation());
 }
 
 void ARaftMotor::SetThrottle(float NewThrottle)
@@ -145,6 +148,7 @@ void ARaftMotor::SetThrottle(float NewThrottle)
 void ARaftMotor::OnRemoved()
 {
 	SetThrottle(0.f);
+	SetSteerAngle(0.f);
 	Spin = 0.f;
 }
 
@@ -182,10 +186,18 @@ ARaftRudder::ARaftRudder()
 
 void ARaftRudder::DriveRaft(AOceanDriftPlank& Raft, float DeltaSeconds)
 {
-	// Kanat akan suyu yana iter, su da kıçı ters yana. Sal suya göre durgunsa kuvvet yoktur.
+	// Kanadı iten, yüzüne dik gelen sudur. Sal dönmeye başlayınca kıç yana savrulur, su kanada daha düz gelir
+	// ve dönüş kendini sınırlar. Ortadaki kanat da kıçın savrulmasını tutar, sal dümen bırakılınca çabuk doğrulur.
 	UStaticMeshComponent* RaftBody = Raft.GetBody();
-	const double Force = Raft.GetSpeedThroughWater() * FMath::Sin(FMath::DegreesToRadians(SteerAngle)) * BladeGrip * RaftBody->GetMass();
-	RaftBody->AddForceAtLocation(-RaftBody->GetRightVector().GetSafeNormal2D() * Force, Raft.GetRudderLocation());
+	const FVector BladeLocation = Raft.GetRudderLocation();
+	const FVector Forward = RaftBody->GetForwardVector().GetSafeNormal2D();
+	const FVector Right = RaftBody->GetRightVector().GetSafeNormal2D();
+	// Hız kıçın ortasında ölçülür. Kanadın kendi yerinde ölçülürse sal bir yana ötekinden hızlı döner.
+	const FVector Stern = BladeLocation + Right * ((RaftBody->GetCenterOfMass() - BladeLocation) | Right);
+	const FVector Flow = RaftBody->GetPhysicsLinearVelocityAtPoint(Stern) - Raft.GetCurrentAt(BladeLocation);
+	const double Angle = FMath::DegreesToRadians(SteerAngle);
+	const double Facing = (Flow | Forward) * FMath::Sin(Angle) + (Flow | Right) * FMath::Cos(Angle);
+	Raft.PushSideways(-Right * Facing * BladeGrip * RaftBody->GetMass(), BladeLocation);
 }
 
 void ARaftRudder::Interact(ARaftCharacter& Player)
