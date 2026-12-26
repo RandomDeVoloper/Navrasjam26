@@ -10,6 +10,7 @@ class ARaftModule;
 class ARaftSocket;
 class AWaterBodyOcean;
 class UCameraComponent;
+class USoundBase;
 class USpringArmComponent;
 class UStaticMeshComponent;
 class UTexture2D;
@@ -156,6 +157,26 @@ protected:
 	UPROPERTY(EditAnywhere, Category = "Wetness", meta = (ClampMin = "0"))
 	float DryingSpeed = 1.5f;
 
+	/** Dalga tahtaya sertçe çarpınca çalınan sıçrama sesi. */
+	UPROPERTY(EditAnywhere, Category = "Wetness")
+	TObjectPtr<USoundBase> SplashSound;
+
+	/** Su yükselme hızı bunun üstüne çıkınca sıçrama sesi çalar (cm/sn). */
+	UPROPERTY(EditAnywhere, Category = "Wetness", meta = (ClampMin = "0"))
+	float SplashSoundThreshold = 70.f;
+
+	/** İki sıçrama sesi arasındaki en kısa süre, üst üste binmesin (sn). */
+	UPROPERTY(EditAnywhere, Category = "Wetness", meta = (ClampMin = "0"))
+	float SplashSoundCooldown = 0.6f;
+
+	/** Sıçrama sesinin söneceği süre (sn): dalga dosyasından kısa bir vuruş gibi kesilir. */
+	UPROPERTY(EditAnywhere, Category = "Wetness", meta = (ClampMin = "0.1"))
+	float SplashSoundFadeOut = 1.3f;
+
+	/** Bu su yükselme hızında (cm/sn) sıçrama sesi en yüksek/en ince hâline ulaşır. */
+	UPROPERTY(EditAnywhere, Category = "Wetness", meta = (ClampMin = "1"))
+	float SplashSoundFullIntensity = 400.f;
+
 private:
 	/** Tahta boyunca x enince örnek nokta sayısı. */
 	static constexpr int32 SamplesX = 4;
@@ -179,6 +200,14 @@ private:
 
 	/** Suyun her hücrede en son nereye kadar çıktığını haritaya yazar. */
 	void UpdateWetMap(const UWaterBodyComponent& Water, float DeltaSeconds);
+
+	/** Location'da Intensity (cm/sn su yükselme hızı) kadar sert bir dalga çarpması için sıçrama sesi çalar. */
+	void PlaySplash(const FVector& Location, float Intensity);
+
+	double LastSplashTime = -100.0;
+
+	/** Sıçrama sesi yeniden çalabilir mi: yoğunluk eşiğin yarısına inince tekrar kurulur. */
+	bool bSplashArmed = true;
 
 	TWeakObjectPtr<AWaterBodyOcean> Ocean;
 	TArray<TWeakObjectPtr<ACurrentZone>> CurrentZones;

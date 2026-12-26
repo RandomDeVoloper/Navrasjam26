@@ -5,8 +5,11 @@
 #include "Components/SceneComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
+#include "Kismet/GameplayStatics.h"
 #include "OceanDriftPlank.h"
 #include "RaftCharacter.h"
+#include "Sound/SoundBase.h"
+#include "UObject/ConstructorHelpers.h"
 
 // Ölçüler SourceArt/Modules/build_modules.py ile aynı olmalı.
 namespace
@@ -187,6 +190,16 @@ ARaftRudder::ARaftRudder()
 	AddBlocker(TEXT("PostBlocker"), FVector(0.0, 0.0, 50.0), FVector(16.0, 16.0, 50.0));
 	AddBlocker(TEXT("StepBlocker"), FVector(-72.5, -2.0, -1.0), FVector(28.5, 21.5, 8.2));
 	Wheel = AddPart(TEXT("SM_Rudder_Wheel"), WheelLocation, false);
+
+	static ConstructorHelpers::FObjectFinder<USoundBase> SteerSoundA(TEXT("/Game/Sfx/SW_Dumen.SW_Dumen"));
+	static ConstructorHelpers::FObjectFinder<USoundBase> SteerSoundB(TEXT("/Game/Sfx/SW_Dumen_Spin.SW_Dumen_Spin"));
+	for (USoundBase* Sound : {SteerSoundA.Object.Get(), SteerSoundB.Object.Get()})
+	{
+		if (Sound)
+		{
+			SteerSounds.Add(Sound);
+		}
+	}
 }
 
 void ARaftRudder::DriveRaft(AOceanDriftPlank& Raft, float DeltaSeconds)
@@ -217,8 +230,17 @@ FVector ARaftRudder::GetOperatorSpot() const
 
 void ARaftRudder::SetSteerAngle(float NewAngle)
 {
+	const float OldAngle = SteerAngle;
 	SteerAngle = FMath::Clamp(NewAngle, -MaxSteerAngle, MaxSteerAngle);
 	UpdateParts();
+
+	// Simidin döndüğü açı kadar biriktir; belli bir dönüşten sonra ahşap gıcırtısı çal.
+	WheelRotationSinceSound += FMath::Abs(SteerAngle - OldAngle) * WheelRatio;
+	if (WheelRotationSinceSound >= SteerSoundInterval && !SteerSounds.IsEmpty())
+	{
+		WheelRotationSinceSound = 0.f;
+		UGameplayStatics::PlaySoundAtLocation(this, SteerSounds[FMath::RandHelper(SteerSounds.Num())], Wheel->GetComponentLocation());
+	}
 }
 
 void ARaftRudder::UpdateParts()
@@ -337,6 +359,32 @@ ARaftSocket::ARaftSocket()
 		SetUpMesh(*Clamp, TEXT("SM_Socket_Clamp"), false);
 		Clamps.Add(Clamp);
 	}
+
+	static ConstructorHelpers::FObjectFinder<USoundBase> InstallSoundA(TEXT("/Game/Sfx/Electrical_Box_Switch_A.Electrical_Box_Switch_A"));
+	static ConstructorHelpers::FObjectFinder<USoundBase> InstallSoundB(TEXT("/Game/Sfx/Electrical_Box_Switch_B.Electrical_Box_Switch_B"));
+	static ConstructorHelpers::FObjectFinder<USoundBase> InstallSoundC(TEXT("/Game/Sfx/Electrical_Box_Switch_C.Electrical_Box_Switch_C"));
+	static ConstructorHelpers::FObjectFinder<USoundBase> InstallSoundD(TEXT("/Game/Sfx/Electrical_Box_Switch_D.Electrical_Box_Switch_D"));
+	static ConstructorHelpers::FObjectFinder<USoundBase> InstallSoundE(TEXT("/Game/Sfx/Electrical_Box_Switch_E.Electrical_Box_Switch_E"));
+	for (USoundBase* Sound : {InstallSoundA.Object.Get(), InstallSoundB.Object.Get(), InstallSoundC.Object.Get(), InstallSoundD.Object.Get(), InstallSoundE.Object.Get()})
+	{
+		if (Sound)
+		{
+			InstallSounds.Add(Sound);
+		}
+	}
+
+	static ConstructorHelpers::FObjectFinder<USoundBase> RemoveSoundA(TEXT("/Game/Sfx/Electrical_Box_Switch_Off_A.Electrical_Box_Switch_Off_A"));
+	static ConstructorHelpers::FObjectFinder<USoundBase> RemoveSoundB(TEXT("/Game/Sfx/Electrical_Box_Switch_Off_B.Electrical_Box_Switch_Off_B"));
+	static ConstructorHelpers::FObjectFinder<USoundBase> RemoveSoundC(TEXT("/Game/Sfx/Electrical_Box_Switch_Off_C.Electrical_Box_Switch_Off_C"));
+	static ConstructorHelpers::FObjectFinder<USoundBase> RemoveSoundD(TEXT("/Game/Sfx/Electrical_Box_Switch_Off_D.Electrical_Box_Switch_Off_D"));
+	static ConstructorHelpers::FObjectFinder<USoundBase> RemoveSoundE(TEXT("/Game/Sfx/Electrical_Box_Switch_Off_E.Electrical_Box_Switch_Off_E"));
+	for (USoundBase* Sound : {RemoveSoundA.Object.Get(), RemoveSoundB.Object.Get(), RemoveSoundC.Object.Get(), RemoveSoundD.Object.Get(), RemoveSoundE.Object.Get()})
+	{
+		if (Sound)
+		{
+			RemoveSounds.Add(Sound);
+		}
+	}
 }
 
 void ARaftSocket::Tick(float DeltaSeconds)
@@ -386,6 +434,10 @@ bool ARaftSocket::InstallModule(ARaftModule* Module)
 	Module->AttachToActor(this, FAttachmentTransformRules::SnapToTargetNotIncludingScale);
 	Module->SetActorRelativeLocation(FVector(0.0, 0.0, Height));
 	Module->SetActorEnableCollision(true);
+	if (!InstallSounds.IsEmpty())
+	{
+		UGameplayStatics::PlaySoundAtLocation(this, InstallSounds[FMath::RandHelper(InstallSounds.Num())], GetActorLocation());
+	}
 	return true;
 }
 
@@ -396,6 +448,10 @@ ARaftModule* ARaftSocket::RemoveModule()
 	{
 		Module->DetachFromActor(FDetachmentTransformRules::KeepWorldTransform);
 		Module->OnRemoved();
+		if (!RemoveSounds.IsEmpty())
+		{
+			UGameplayStatics::PlaySoundAtLocation(this, RemoveSounds[FMath::RandHelper(RemoveSounds.Num())], GetActorLocation());
+		}
 	}
 	return Module;
 }

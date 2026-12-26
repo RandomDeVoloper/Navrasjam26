@@ -1,6 +1,7 @@
 #include "OceanDriftPlank.h"
 
 #include "Camera/CameraComponent.h"
+#include "Components/AudioComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "CurrentZone.h"
 #include "Engine/StaticMesh.h"
@@ -10,9 +11,11 @@
 #include "GameFramework/PlayerController.h"
 #include "GameFramework/SpringArmComponent.h"
 #include "GerstnerWaterWaves.h"
+#include "Kismet/GameplayStatics.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "OceanWater.h"
 #include "RaftModules.h"
+#include "Sound/SoundBase.h"
 #include "TimerManager.h"
 #include "UObject/ConstructorHelpers.h"
 #include "WaterBodyComponent.h"
@@ -76,6 +79,12 @@ AOceanDriftPlank::AOceanDriftPlank()
 	RudderMount = AddRudderPart(TEXT("SM_Rudder_Mount"), PlankMesh);
 	RudderMount->SetRelativeLocation(RudderLocation);
 	RudderBlade = AddRudderPart(TEXT("SM_Rudder_Blade"), RudderMount);
+
+	static ConstructorHelpers::FObjectFinder<USoundBase> SplashFinder(TEXT("/Game/Audio/SFX/SW_Splash.SW_Splash"));
+	if (SplashFinder.Succeeded())
+	{
+		SplashSound = SplashFinder.Object;
+	}
 
 	// Kamera tahtanın konumunu izler ama yatmasını ve ölçeğini almaz, yoksa ufuk da sallanır.
 	CameraBoom = CreateDefaultSubobject<USpringArmComponent>(TEXT("CameraBoom"));
@@ -223,6 +232,7 @@ void AOceanDriftPlank::PlaceOnWater(const FVector& Location, float Yaw)
 	PlankMesh->SetPhysicsLinearVelocity(FVector::ZeroVector);
 	PlankMesh->SetPhysicsAngularVelocityInRadians(FVector::ZeroVector);
 	bHasLastWaterZ = false;
+	LastWaterLine.Reset();
 }
 
 bool AOceanDriftPlank::IsOnDeck(const FVector& Location) const
@@ -430,6 +440,9 @@ void AOceanDriftPlank::UpdateWetMap(const UWaterBodyComponent& Water, float Delt
 	// Çizim iş parçacığı veriyi sonra okur; iş bitince aşağıdaki lambda siler.
 	FFloat16* Pixels = new FFloat16[WetLine.Num()];
 
+	float BestSplashIntensity = 0.f;
+	FVector BestSplashPoint = Center;
+
 	for (int32 Index = 0; Index < WetLine.Num(); ++Index)
 	{
 		const double AlongX = (Index % WetGridSize + 0.5) / WetGridSize - 0.5;
@@ -444,10 +457,37 @@ void AOceanDriftPlank::UpdateWetMap(const UWaterBodyComponent& Water, float Delt
 		LastWaterLine[Index] = WaterLine;
 
 		const float Edge = 2.f * FMath::Max(FMath::Abs(AlongX), FMath::Abs(AlongY));
-		const float Splash = (SplashHeight + SplashPerSpeed * RiseSpeed) * FMath::Lerp(CenterSplash, 1.f, FMath::SmoothStep(0.6f, 0.95f, Edge));
+		const float EdgeWeight = FMath::Lerp(CenterSplash, 1.f, FMath::SmoothStep(0.6f, 0.95f, Edge));
+		const float Splash = (SplashHeight + SplashPerSpeed * RiseSpeed) * EdgeWeight;
 
 		WetLine[Index] = FMath::Max(WetLine[Index] - DryingSpeed * DeltaSeconds, WaterLine + Splash);
 		Pixels[Index] = WetLine[Index];
+
+		// RiseSpeed mesh uzayında: gerçek dünya cm/sn'ye çevrilir ki eşik tahtanın ölçeğinden bağımsız olsun.
+		const float SplashIntensity = RiseSpeed * ScaleZ * static_cast<float>(UpZ) * EdgeWeight;
+		if (SplashIntensity > BestSplashIntensity)
+		{
+			BestSplashIntensity = SplashIntensity;
+			BestSplashPoint = Point;
+		}
+	}
+
+	// Eşiği yukarı doğru geçtiğinde çalar; tekrar tetiklenebilmesi için önce yarısına kadar inmesi gerekir.
+	// Yoksa uzun bir dalga yükselişi boyunca aynı sıçrama cooldown süresi kadar sık sık üst üste biner.
+	if (!bSplashArmed && BestSplashIntensity < SplashSoundThreshold * 0.5f)
+	{
+		bSplashArmed = true;
+	}
+
+	if (bSplashArmed && BestSplashIntensity > SplashSoundThreshold)
+	{
+		const double Now = GetWorld()->GetTimeSeconds();
+		if (Now - LastSplashTime > SplashSoundCooldown)
+		{
+			LastSplashTime = Now;
+			bSplashArmed = false;
+			PlaySplash(BestSplashPoint, BestSplashIntensity);
+		}
 	}
 
 	const FUpdateTextureRegion2D* Region = new FUpdateTextureRegion2D(0, 0, 0, 0, WetGridSize, WetGridSize);
@@ -457,4 +497,42 @@ void AOceanDriftPlank::UpdateWetMap(const UWaterBodyComponent& Water, float Delt
 			delete[] reinterpret_cast<FFloat16*>(Data);
 			delete Regions;
 		});
+}
+
+void AOceanDriftPlank::PlaySplash(const FVector& Location, float Intensity)
+{
+	if (!SplashSound)
+	{
+		return;
+	}
+
+	// 0 = eşiğe yakın hafif sıçrama, 1 = en sert çarpma: daha yüksek ve daha ince (tiz) çalar,
+	// sanki dalga üstümüze su fırlatmış gibi.
+	const float Range = FMath::Max(SplashSoundFullIntensity - SplashSoundThreshold, 1.f);
+	const float Strength = FMath::Clamp((Intensity - SplashSoundThreshold) / Range, 0.f, 1.f);
+	const float Volume = FMath::Lerp(0.7f, 1.5f, Strength);
+	const float Pitch = FMath::Lerp(1.15f, 1.5f, Strength);
+	const float StartTime = FMath::FRandRange(2.f, 40.f);
+
+	UE_LOG(LogTemp, Log, TEXT("%s: dalga sıçraması, yoğunluk=%.0f cm/sn, güç=%.2f"), *GetName(), Intensity, Strength);
+
+	UAudioComponent* Audio = UGameplayStatics::SpawnSoundAtLocation(
+		this, SplashSound, Location, FRotator::ZeroRotator, Volume, Pitch, StartTime);
+	if (!Audio)
+	{
+		return;
+	}
+
+	// Dalga dosyası uzun: kısa bir vuruş gibi duyulması için az sonra söndürüyoruz.
+	const float PlayDuration = FMath::Lerp(0.45f, 1.0f, Strength);
+	const float FadeOut = SplashSoundFadeOut;
+	TWeakObjectPtr<UAudioComponent> WeakAudio = Audio;
+	FTimerHandle FadeTimer;
+	GetWorldTimerManager().SetTimer(FadeTimer, [WeakAudio, FadeOut]()
+	{
+		if (UAudioComponent* FadingAudio = WeakAudio.Get())
+		{
+			FadingAudio->FadeOut(FadeOut, 0.f);
+		}
+	}, PlayDuration, /*bLoop=*/false);
 }

@@ -7,6 +7,7 @@
 class AOceanDriftPlank;
 class ARaftCharacter;
 class UPointLightComponent;
+class USoundBase;
 class UStaticMeshComponent;
 
 /**
@@ -210,6 +211,18 @@ protected:
 	/** Kanadın suyu tutma gücü (1/sn). Yükseldikçe sal daha keskin döner. */
 	UPROPERTY(EditAnywhere, Category = "Modül", meta = (ClampMin = "0"))
 	float BladeGrip = 0.5f;
+
+	/** Dümen çevrilirken rastgele seçilerek çalınan ahşap gıcırtı seslerinden biri. */
+	UPROPERTY(EditAnywhere, Category = "Modül")
+	TArray<TObjectPtr<USoundBase>> SteerSounds;
+
+	/** Simit bu kadar derece dönünce bir sonraki gıcırtı sesi çalar. */
+	UPROPERTY(EditAnywhere, Category = "Modül", meta = (ClampMin = "1"))
+	float SteerSoundInterval = 30.f;
+
+private:
+	/** Son gıcırtı sesinden beri simidin döndüğü toplam açı (derece). */
+	float WheelRotationSinceSound = 0.f;
 };
 
 /** Su freni: kademeli kol. Çekiliyken salı akıntıya ve motora karşı tutar. */
@@ -366,6 +379,14 @@ protected:
 	/** Kıskaçların açılıp kapanma süresi (sn). */
 	UPROPERTY(EditAnywhere, Category = "Yuva", meta = (ClampMin = "0.01"))
 	float ClampTime = 0.35f;
+
+	/** Modül takılınca kıskaçlar kapanırken rastgele çalınan seslerden biri. */
+	UPROPERTY(EditAnywhere, Category = "Yuva")
+	TArray<TObjectPtr<USoundBase>> InstallSounds;
+
+	/** Modül sökülünce kıskaçlar açılırken rastgele çalınan seslerden biri. */
+	UPROPERTY(EditAnywhere, Category = "Yuva")
+	TArray<TObjectPtr<USoundBase>> RemoveSounds;
 
 private:
 	/** 0 = kıskaçlar açık, 1 = kilitli. */
