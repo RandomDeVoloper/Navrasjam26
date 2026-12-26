@@ -8,6 +8,8 @@
 #include "GameFramework/PlayerController.h"
 #include "OceanDriftPlank.h"
 #include "RaftCharacter.h"
+#include "RaftCheckpoint.h"
+#include "RaftGate.h"
 #include "RaftModules.h"
 #include "UObject/ConstructorHelpers.h"
 
@@ -35,7 +37,19 @@ void ARaftHUD::DrawHUD()
 	}
 
 	DrawLabel(Player->GetPrompt(), 0.5f, 0.9f, 20, FLinearColor::White, true);
+	DrawLabel(Player->GetWarning(), 0.5f, 0.78f, 24, Lost, true);
 	DrawModules(*Player, *Raft);
+
+	for (TActorIterator<ARaftGate> It(GetWorld()); It; ++It)
+	{
+		DrawLabel(It->GetObjective(*Player), 0.5f, 0.16f, 20, FLinearColor::White, true);
+		break;
+	}
+
+	const URaftCheckpoint* Checkpoint = GetWorld()->GetSubsystem<URaftCheckpoint>();
+	const bool bJustSaved = Checkpoint && Checkpoint->GetAge() < 3.0;
+	DrawLabel(bJustSaved ? TEXT("Kaydedildi") : TEXT("T (basılı tut)  Kayıt noktasına dön"), 0.03f, 0.94f, 15,
+		bJustSaved ? Held : FLinearColor(0.75f, 0.75f, 0.75f), false);
 
 	// Akıntı göstergesi elektriklidir: batarya gidince kaybolur.
 	if (Raft->FindModule<ARaftBattery>())
@@ -46,7 +60,9 @@ void ARaftHUD::DrawHUD()
 	if (Player->IsAtControls())
 	{
 		const ARaftMotor* Motor = Raft->FindModule<ARaftMotor>();
-		const FString Throttle = Motor ? FString::Printf(TEXT("Gaz %%%d"), FMath::RoundToInt(Motor->GetThrottle() * 100.f)) : FString(TEXT("Motor yok"));
+		const int32 Percent = Motor ? FMath::RoundToInt(Motor->GetThrottle() * 100.f) : 0;
+		const FString Throttle = !Motor ? FString(TEXT("Motor yok")) : Percent == 0 ? FString(TEXT("Boşta"))
+			: FString::Printf(TEXT("%s %%%d"), Percent > 0 ? TEXT("İleri") : TEXT("Geri"), FMath::Abs(Percent));
 		DrawLabel(FString::Printf(TEXT("%s      Hız %.1f m/s"), *Throttle, Raft->GetVelocity().Size2D() / 100.f), 0.5f, 0.84f, 24, FLinearColor::White, true);
 	}
 }
@@ -60,7 +76,11 @@ void ARaftHUD::DrawModules(const ARaftCharacter& Player, const AOceanDriftPlank&
 		FLinearColor Color = Installed ? FLinearColor::White : Lost;
 		for (TActorIterator<ARaftModule> It(GetWorld(), Class); It && !Installed; ++It)
 		{
-			if (!It->IsInstalled())
+			if (It->IsGiven())
+			{
+				State = TEXT("verildi");
+			}
+			else if (!It->IsInstalled())
 			{
 				State = *It == Player.GetCarriedModule() ? TEXT("elinde") : TEXT("yerde");
 				Color = Held;

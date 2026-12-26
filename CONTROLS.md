@@ -18,13 +18,14 @@ Aşağıdaki izometrik bölümler `BP_ThirdPersonCharacter` içindir, burada ge�
 | **C** | Üçüncü şahıs ↔ birinci şahıs. |
 | **E** | Dümene ya da motorun başına geçer, tekrar basınca bırakır. Fren kolunu çeker ve bırakır. |
 | **F** | Yakındaki modülü söker ya da yerden alır. Eli doluysa yere bırakır. |
-| **R** | Elindeki modülü yakındaki yuvaya takar. |
+| **R** | Elindeki modülü yakındaki yuvaya takar. Kapı yuvasında ilk basış uyarı gösterir, ikincisi modülü verir. |
+| **T** (basılı tut) | Son kayıt noktasına döner. |
 
 Dümen veya motorun başındayken:
 
 | Giriş | Ne yapar |
 |---|---|
-| **W / S** | Gazı açar ve kısar. Bırakınca gaz olduğu yerde kalır. |
+| **W / S** | İleri ve geri gaz. Bırakınca kol olduğu yerde kalır. Boşta durur, ters yöne geçmek için tuşa yeniden basılır. |
 | **A / D** | Dümeni sola ve sağa çevirir, bırakınca ortaya döner. Yalnızca dümenin başında. |
 | **Left Shift** | Freni çeker ve bırakır. |
 
@@ -33,12 +34,24 @@ Modül yalnızca yuvasına takılıyken çalışır:
 | Modül | Takılıyken | Sökülünce |
 |---|---|---|
 | Dümen | Salı döndürür. Sal suda ilerlemiyorsa etkisi azdır. | Döndürülemez, motor ve fren çalışmaya devam eder. |
-| Motor | Salı ileri iter, bataryaya bağlı değildir. | İtme durur, sal akıntıyla sürüklenir. |
+| Motor | Salı ileri ve geri iter, bataryaya bağlı değildir. | İtme durur, sal akıntıyla sürüklenir. |
 | Fren | Salı neredeyse durdurur. | Yavaşlatılamaz; çekili fren de o anda bırakılır. |
 | Batarya | Salın ışığını ve ekrandaki akıntı okunu besler. | Işık ve ok kapanır. |
 
 Motor ve dümen yalnızca kendi yuvasına, fren ve batarya kendi yuvasına ya da boş yuvalara
 takılır. Yuvanın kabul ettiği tür, `RaftSocket` aktörünün `AcceptedModule` ayarıdır.
+
+### L01: Yönünü Bırak
+
+1. Akıntı salı kapının önündeki cebe götürür, kapı onu orada hafifçe tutar.
+2. Dümen sökülüp iskeledeki yuvaya verilir (iki kez **R**). Kapı açılır, dümen geri sökülemez.
+3. Oyuncu sala dönünce sal serbest kalır. Yönü iki akıntı verir, hızı motor ve fren ayarlar.
+4. Turuncu direklere varınca bölüm biter ve dümen saldaki yuvasına döner.
+
+Kayıt noktaları: oyunun başı, sal kapıdan bırakılınca, bölüm bitince.
+
+Hız ayarları: motorun `MaxSpeed` (900 cm/sn) ve `ReversePower` (0.6) değerleri. Akıntılar
+`L01_Akinti_...` aktörlerinin `Speed` ayarından değişir.
 
 Denize düşen karakter salın ortasına geri konur. Kamera uzaklığı, geçiş süresi, tuş ve
 yürüme hızı `Oyuncu` aktörünün Details panelinden değişir.

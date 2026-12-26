@@ -17,6 +17,7 @@
 #include "InputActionValue.h"
 #include "InputMappingContext.h"
 #include "OceanDriftPlank.h"
+#include "RaftCheckpoint.h"
 #include "RaftHUD.h"
 #include "RaftModules.h"
 #include "UObject/ConstructorHelpers.h"
@@ -47,15 +48,15 @@ namespace
 
 	// Oyuncunun ayaklarına en yakın T. Yuvalar ve modüller yalnızca salda olmak zorunda değil,
 	// çevredeki mekanizmalarda da bulunabilir; o yüzden bütün dünyaya bakıyoruz.
-	template <typename T, typename PointType>
-	T* FindNearest(const ARaftCharacter& Player, double Reach, const AActor* Ignored, PointType GetPoint)
+	template <typename T, typename FilterType, typename PointType>
+	T* FindNearest(const ARaftCharacter& Player, double Reach, FilterType Filter, PointType GetPoint)
 	{
 		const FVector Feet = Player.GetActorLocation() - FVector(0.0, 0.0, CapsuleHalfHeight);
 		T* Best = nullptr;
 		for (TActorIterator<T> It(Player.GetWorld()); It; ++It)
 		{
 			const double Distance = FVector::Dist(GetPoint(**It), Feet);
-			if (*It != Ignored && Distance < Reach)
+			if (Distance < Reach && Filter(**It))
 			{
 				Best = *It;
 				Reach = Distance;
@@ -218,9 +219,27 @@ void ARaftCharacter::Tick(float DeltaSeconds)
 	UpdateView(DeltaSeconds);
 	DriveRaft(DeltaSeconds);
 
-	if (Raft.IsValid() && GetActorLocation().Z < Raft->GetDeckLocation().Z - FallResetDepth)
+	if (PendingGive.IsValid() && (!Carried.IsValid() || FindSocketInReach() != PendingGive.Get()))
 	{
-		PlaceOnRaft();
+		PendingGive.Reset();
+	}
+
+	const APlayerController* PlayerController = Cast<APlayerController>(GetController());
+	const bool bRestart = PlayerController && PlayerController->IsInputKeyDown(RestartKey);
+	const float LastHeld = RestartHeld;
+	RestartHeld = bRestart ? RestartHeld + DeltaSeconds : 0.f;
+	if (LastHeld < RestartHoldTime && RestartHeld >= RestartHoldTime)
+	{
+		GetWorld()->GetSubsystem<URaftCheckpoint>()->Restore();
+	}
+
+	if (Raft.IsValid())
+	{
+		const FVector Deck = Raft->GetDeckLocation();
+		if (GetActorLocation().Z < Deck.Z - FallResetDepth || FVector::Dist2D(GetActorLocation(), Deck) > StrandDistance)
+		{
+			PlaceOnRaft();
+		}
 	}
 }
 
@@ -253,12 +272,14 @@ bool ARaftCharacter::CanJumpInternal_Implementation() const
 
 ARaftSocket* ARaftCharacter::FindSocketInReach() const
 {
-	return FindNearest<ARaftSocket>(*this, InteractReach, nullptr, [](const ARaftSocket& Socket) { return Socket.GetActorLocation(); });
+	return FindNearest<ARaftSocket>(*this, InteractReach, [](const ARaftSocket&) { return true; }, [](const ARaftSocket& Socket) { return Socket.GetActorLocation(); });
 }
 
 ARaftModule* ARaftCharacter::FindModuleInReach() const
 {
-	return FindNearest<ARaftModule>(*this, InteractReach, Carried.Get(), [](const ARaftModule& Module) { return Module.GetReachPoint(); });
+	return FindNearest<ARaftModule>(*this, InteractReach,
+		[this](const ARaftModule& Module) { return &Module != Carried.Get() && !Module.IsGiven(); },
+		[](const ARaftModule& Module) { return Module.GetReachPoint(); });
 }
 
 FString ARaftCharacter::GetPrompt() const
@@ -273,7 +294,7 @@ FString ARaftCharacter::GetPrompt() const
 		FString Prompt = Controls->IsA<ARaftRudder>() ? TEXT("A/D  Dümen      ") : TEXT("");
 		if (Raft->FindModule<ARaftMotor>())
 		{
-			Prompt += TEXT("W/S  Gaz      ");
+			Prompt += TEXT("W/S  İleri / geri      ");
 		}
 		if (const ARaftBrake* Brake = Raft->FindModule<ARaftBrake>())
 		{
@@ -289,7 +310,8 @@ FString ARaftCharacter::GetPrompt() const
 		const ARaftSocket* Socket = FindSocketInReach();
 		if (Socket && !Socket->GetModule())
 		{
-			Prompt = Socket->Accepts(Carried.Get()) ? Key(InstallKey, Name + TEXT(" tak")) : Name + TEXT(" bu yuvaya uymaz      ");
+			const FString Action = !Socket->LocksModule() ? Name + TEXT(" tak") : PendingGive == Socket ? TEXT("Onayla") : Name + TEXT(" ver");
+			Prompt = Socket->Accepts(Carried.Get()) ? Key(InstallKey, Action) : Name + TEXT(" bu yuvaya uymaz      ");
 		}
 		FHitResult Ground;
 		return (Prompt + (FindDropSpot(Ground) ? Key(RemoveKey, Name + TEXT(" bırak")) : FString())).TrimEnd();
@@ -306,6 +328,26 @@ FString ARaftCharacter::GetPrompt() const
 	}
 	const FString Use = Module->GetPrompt();
 	return ((Use.IsEmpty() ? FString() : Key(InteractKey, Use)) + Key(RemoveKey, Module->GetModuleName() + TEXT(" sök"))).TrimEnd();
+}
+
+FString ARaftCharacter::GetWarning() const
+{
+	if (PendingGive.IsValid() && Carried.IsValid())
+	{
+		return FString::Printf(TEXT("%s bölüm bitene kadar gidecek: %s kaybolacak"), *Carried->GetModuleName(), *Carried->GetAbilityName());
+	}
+	return GetWorld()->GetTimeSeconds() - NoticeTime < 2.0 ? Notice : FString();
+}
+
+void ARaftCharacter::Notify(const FString& Text)
+{
+	const double Now = GetWorld()->GetTimeSeconds();
+	if (Text != Notice || Now - LastNotifyTime > 1.0)
+	{
+		Notice = Text;
+		NoticeTime = Now;
+	}
+	LastNotifyTime = Now;
 }
 
 void ARaftCharacter::Interact()
@@ -367,6 +409,13 @@ void ARaftCharacter::PickUp(ARaftModule& Module)
 	Module.SetActorRelativeRotation(Module.GetRestRotation());
 }
 
+void ARaftCharacter::ReleaseCarried()
+{
+	LeaveControls();
+	Carried.Reset();
+	PendingGive.Reset();
+}
+
 bool ARaftCharacter::FindDropSpot(FHitResult& Ground) const
 {
 	FCollisionQueryParams Params(NAME_None, /*bTraceComplex=*/false, this);
@@ -379,7 +428,18 @@ bool ARaftCharacter::FindDropSpot(FHitResult& Ground) const
 void ARaftCharacter::InstallModule()
 {
 	ARaftSocket* Socket = FindSocketInReach();
-	if (Carried.IsValid() && Socket && Socket->InstallModule(Carried.Get()))
+	if (!Carried.IsValid() || !Socket)
+	{
+		return;
+	}
+
+	// Modülü vermek ilk basışta yalnızca uyarı gösterir, ikincisinde gerçekleşir.
+	if (Socket->LocksModule() && PendingGive != Socket && !Socket->GetModule() && Socket->Accepts(Carried.Get()))
+	{
+		PendingGive = Socket;
+		return;
+	}
+	if (Socket->InstallModule(Carried.Get()))
 	{
 		Carried.Reset();
 	}
@@ -387,9 +447,17 @@ void ARaftCharacter::InstallModule()
 
 void ARaftCharacter::ToggleBrake()
 {
-	if (ARaftBrake* Brake = IsAtControls() ? Raft->FindModule<ARaftBrake>() : nullptr)
+	if (!IsAtControls())
+	{
+		return;
+	}
+	if (ARaftBrake* Brake = Raft->FindModule<ARaftBrake>())
 	{
 		Brake->Toggle();
+	}
+	else
+	{
+		Notify(TEXT("Fren yok, yavaşlatamazsın"));
 	}
 }
 
@@ -424,9 +492,21 @@ void ARaftCharacter::DriveRaft(float DeltaSeconds)
 	{
 		Rudder->SetSteerAngle(FMath::FInterpConstantTo(Rudder->GetSteerAngle(), ControlInput.X * ARaftRudder::MaxSteerAngle, DeltaSeconds, SteerSpeed));
 	}
+	else if (ControlInput.X != 0.0 && !Raft->FindModule<ARaftRudder>())
+	{
+		Notify(TEXT("Dümen yok, yön veremezsin"));
+	}
 	if (ARaftMotor* Motor = Raft->FindModule<ARaftMotor>())
 	{
-		Motor->SetThrottle(Motor->GetThrottle() + ControlInput.Y * DeltaSeconds / ThrottleTime);
+		// İleri ile geri arasında kol boşta durur, yoksa salı tam durdurmak zor olur.
+		const float Old = Motor->GetThrottle();
+		const float New = Old + ControlInput.Y * DeltaSeconds / ThrottleTime;
+		bThrottleInNeutral = ControlInput.Y != 0.0 && (bThrottleInNeutral || Old * New < 0.f);
+		Motor->SetThrottle(bThrottleInNeutral ? 0.f : New);
+	}
+	else if (ControlInput.Y != 0.0)
+	{
+		Notify(TEXT("Motor yok, gaz veremezsin"));
 	}
 	ControlInput = FVector2D::ZeroVector;
 }
@@ -435,5 +515,6 @@ void ARaftCharacter::PlaceOnRaft()
 {
 	LeaveControls();
 	GetCharacterMovement()->StopMovementImmediately();
+	SetBase(static_cast<FMovementBaseInterfaceData*>(nullptr)); // Yoksa salın ışınlandığı mesafe bir sonraki karede karaktere de uygulanır.
 	SetActorLocation(Raft->GetDeckLocation() + FVector(0.f, 0.f, CapsuleHalfHeight + 5.f), false, nullptr, ETeleportType::TeleportPhysics);
 }
