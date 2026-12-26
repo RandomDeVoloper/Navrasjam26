@@ -120,6 +120,11 @@ ARaftMotor::ARaftMotor()
 	Propeller = AddPart(TEXT("SM_Motor_Propeller"), PropellerLocation, false, Body);
 }
 
+void ARaftMotor::TurnPropeller(float Power, float DeltaSeconds)
+{
+	Propeller->AddLocalRotation(FRotator(0.f, 0.f, Power * MaxPropellerRPM * 6.f * DeltaSeconds));
+}
+
 void ARaftMotor::DriveRaft(AOceanDriftPlank& Raft, float DeltaSeconds)
 {
 	Spin = FMath::FInterpConstantTo(Spin, Throttle, DeltaSeconds, 1.f / SpinUpTime);
@@ -128,7 +133,7 @@ void ARaftMotor::DriveRaft(AOceanDriftPlank& Raft, float DeltaSeconds)
 		return;
 	}
 
-	Propeller->AddLocalRotation(FRotator(0.f, 0.f, Spin * MaxPropellerRPM * 6.f * DeltaSeconds));
+	TurnPropeller(Spin, DeltaSeconds);
 
 	// İtme, suyun direnciyle MaxSpeed'de dengelenecek kadardır.
 	UStaticMeshComponent* RaftBody = Raft.GetBody();

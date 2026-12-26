@@ -50,6 +50,20 @@ takılır. Yuvanın kabul ettiği tür, `RaftSocket` aktörünün `AcceptedModul
 
 Kayıt noktaları: oyunun başı, sal kapıdan bırakılınca, bölüm bitince.
 
+### L02: İtki Kaybı
+
+L01 bitince başlar, `L02_SuKapagi` aktörünün `Previous` ayarı L01 kapısını gösterir.
+
+1. Durmuş su çarkının önündeki kapak kapalıdır. Sal motorla iskeleye yanaştırılır.
+2. Motor sökülüp iskeledeki yuvaya verilir (iki kez **R**). Çark döner, kapak açılır.
+3. Gaz artık yoktur, salı akıntı taşır. Kavşakta yan akıntı yolu keser: 9 saniye akar, 15 saniye durur.
+   Akarken frende beklenir, durunca fren bırakılır.
+4. Yanlış anda bırakılırsa yan akıntı salı geri dönüş koluna atar, kol onu kavşağın başına getirir.
+5. Turuncu direklere varınca bölüm biter ve motor saldaki yuvasına döner.
+
+Yan akıntının süresi `L02_Akinti_Yan` aktörünün `FlowTime` ve `CalmTime` ayarlarıdır.
+Fren çekiliyken ekranda **FREN ÇEKİLİ** yazar.
+
 Hız ayarları: motorun `MaxSpeed` (900 cm/sn) ve `ReversePower` (0.6) değerleri. Akıntılar
 `L01_Akinti_...` aktörlerinin `Speed` ayarından değişir.
 

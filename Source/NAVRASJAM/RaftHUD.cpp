@@ -40,10 +40,16 @@ void ARaftHUD::DrawHUD()
 	DrawLabel(Player->GetWarning(), 0.5f, 0.78f, 24, Lost, true);
 	DrawModules(*Player, *Raft);
 
-	for (TActorIterator<ARaftGate> It(GetWorld()); It; ++It)
+	if (const ARaftGate* Gate = ARaftGate::FindActive(*GetWorld()))
 	{
-		DrawLabel(It->GetObjective(*Player), 0.5f, 0.16f, 20, FLinearColor::White, true);
-		break;
+		DrawLabel(Gate->GetObjective(*Player), 0.5f, 0.16f, 20, FLinearColor::White, true);
+	}
+
+	// Çekili fren unutulunca motor bozulmuş gibi gelir, bu yüzden her zaman görünür.
+	const ARaftBrake* Brake = Raft->FindModule<ARaftBrake>();
+	if (Brake && Brake->GetBrake() > 0.f)
+	{
+		DrawLabel(TEXT("FREN ÇEKİLİ"), 0.5f, 0.73f, 26, Lost, true);
 	}
 
 	const URaftCheckpoint* Checkpoint = GetWorld()->GetSubsystem<URaftCheckpoint>();

@@ -42,6 +42,9 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Kapı")
 	float GetOpenness() const { return State.Openness; }
 
+	/** Oyuncunun şu an uğraştığı kapı. Yeni biten bölüm, bitiş yazısı okunsun diye birkaç saniye daha döner. */
+	static const ARaftGate* FindActive(const UWorld& World);
+
 	const FRaftGateState& GetState() const { return State; }
 	void SetState(const FRaftGateState& NewState);
 
@@ -77,9 +80,16 @@ protected:
 	UPROPERTY(EditAnywhere, Category = "Kapı", meta = (ClampMin = "0"))
 	float BerthRadius = 2200.f;
 
-	/** En çok tutma ivmesi (cm/sn²). Motorun tam gazı bunun birkaç katıdır, yani sal istenirse çıkabilir. */
+	/**
+	 * En çok tutma ivmesi (cm/sn²). Kapı açılınca cepte başlayan akıntının çekişinden (akıntı hızının yaklaşık yarısı)
+	 * büyük olmalı, yoksa sal oyuncuyu iskelede bırakıp gider. Motorun tam gazı bunun birkaç katıdır, yani sal istenirse çıkabilir.
+	 */
 	UPROPERTY(EditAnywhere, Category = "Kapı", meta = (ClampMin = "0"))
-	float HoldStrength = 40.f;
+	float HoldStrength = 120.f;
+
+	/** Önceki bölümün kapısı. O bölüm bitmeden bu kapı devreye girmez. */
+	UPROPERTY(EditAnywhere, Category = "Görev")
+	TObjectPtr<ARaftGate> Previous;
 
 	/** Sal buraya varınca bölüm biter ve modül geri döner. */
 	UPROPERTY(EditAnywhere, Category = "Görev")
@@ -106,6 +116,9 @@ protected:
 private:
 	void UpdateLeaves();
 
+	/** Sırası geldi mi: önceki bölüm bitti, bu bitmedi. */
+	bool IsCurrent() const { return !State.bDone && (!Previous || Previous->State.bDone); }
+
 	/** Verilen modülü saldaki yuvasına geri takar. */
 	void ReturnModule();
 
@@ -115,4 +128,5 @@ private:
 	TWeakObjectPtr<AOceanDriftPlank> Raft;
 	FRaftGateState State;
 	bool bMoored = false;
+	double DoneTime = -100.0;
 };

@@ -24,7 +24,7 @@ public:
 	virtual void OnConstruction(const FTransform& Transform) override;
 	virtual void Tick(float DeltaSeconds) override;
 
-	/** Bölgenin bu noktadaki payı: 0 dışarıda, 1 içeride. */
+	/** Bölgenin bu noktadaki payı: 0 dışarıda, 1 içeride. Kesik akıntıda durgunken 0'a iner. */
 	double GetWeight(const FVector& Location) const;
 
 	/** Suyun bu noktadaki hızı (cm/sn). */
@@ -63,6 +63,13 @@ protected:
 	UPROPERTY(EditAnywhere, Category = "Akıntı", meta = (ClampMin = "0", EditCondition = "Gate != nullptr"))
 	float OpenSpeed = 180.f;
 
+	/** 0'dan büyükse akıntı kesik kesik akar: FlowTime kadar akar, CalmTime kadar durur (sn). */
+	UPROPERTY(EditAnywhere, Category = "Akıntı", meta = (ClampMin = "0"))
+	float CalmTime = 0.f;
+
+	UPROPERTY(EditAnywhere, Category = "Akıntı", meta = (ClampMin = "1", EditCondition = "CalmTime > 0"))
+	float FlowTime = 9.f;
+
 	/** Kaç metrekareye bir köpük izi düşer. */
 	UPROPERTY(EditAnywhere, Category = "Akıntı", meta = (ClampMin = "10"))
 	float AreaPerFoam = 60.f;
@@ -77,6 +84,9 @@ private:
 	};
 
 	float GetSpeed() const;
+
+	/** Kesik akıntının şu anki gücü, 0..1. Kesik değilse hep 1. */
+	double GetPulse() const;
 	void Respawn(FStreak& Streak) const;
 
 	TArray<FStreak> Streaks;

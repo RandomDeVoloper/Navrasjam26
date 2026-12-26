@@ -2,7 +2,9 @@
 
 #include "Components/BoxComponent.h"
 #include "Components/InstancedStaticMeshComponent.h"
+#include "Camera/PlayerCameraManager.h"
 #include "Engine/StaticMesh.h"
+#include "Kismet/GameplayStatics.h"
 #include "Materials/MaterialInterface.h"
 #include "OceanWater.h"
 #include "RaftGate.h"
@@ -19,6 +21,12 @@ namespace
 
 	// Akıntı hızlandıkça iz uzar: her cm/sn için cm.
 	constexpr double FoamStretch = 2.6;
+
+	// Kameradan bu kadar uzaktaki bölgenin izleri güncellenmez, su sorgusu pahalıdır (cm).
+	constexpr double FoamRange = 9000.0;
+
+	// Kesik akıntının başlama ve durma süresi (sn).
+	constexpr double PulseRamp = 1.5;
 }
 
 ACurrentZone::ACurrentZone()
@@ -73,11 +81,21 @@ float ACurrentZone::GetSpeed() const
 	return Gate ? FMath::Lerp(Speed, OpenSpeed, Gate->GetOpenness()) : Speed;
 }
 
+double ACurrentZone::GetPulse() const
+{
+	if (CalmTime <= 0.f)
+	{
+		return 1.0;
+	}
+	const double Time = FMath::Fmod(GetWorld()->GetTimeSeconds(), static_cast<double>(FlowTime + CalmTime));
+	return FMath::SmoothStep(0.0, PulseRamp, Time) * (1.0 - FMath::SmoothStep(FlowTime - PulseRamp, static_cast<double>(FlowTime), Time));
+}
+
 double ACurrentZone::GetWeight(const FVector& Location) const
 {
 	const FVector Local = GetActorTransform().InverseTransformPositionNoScale(Location);
 	const double Inside = FMath::Min(HalfSize.X - FMath::Abs(Local.X), HalfSize.Y - FMath::Abs(Local.Y));
-	return FMath::SmoothStep(0.0, static_cast<double>(EdgeFade), Inside);
+	return FMath::SmoothStep(0.0, static_cast<double>(EdgeFade), Inside) * GetPulse();
 }
 
 FVector ACurrentZone::GetFlow(const FVector& Location) const
@@ -105,6 +123,14 @@ void ACurrentZone::Tick(float DeltaSeconds)
 	}
 
 	const FTransform ToWorld(GetActorQuat(), GetActorLocation());
+	if (const APlayerCameraManager* Camera = UGameplayStatics::GetPlayerCameraManager(this, 0))
+	{
+		const FVector Eye = ToWorld.InverseTransformPosition(Camera->GetCameraLocation());
+		if (FMath::Abs(Eye.X) > HalfSize.X + FoamRange || FMath::Abs(Eye.Y) > HalfSize.Y + FoamRange)
+		{
+			return;
+		}
+	}
 	TArray<FTransform> Instances;
 	Instances.Reserve(Streaks.Num());
 	for (FStreak& Streak : Streaks)

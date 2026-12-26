@@ -24,6 +24,9 @@ namespace
 
 	// En çok dönme ivmesi (rad/sn²).
 	constexpr double MaxTurn = 0.15;
+
+	// Bölüm bitince bitiş yazısı bu kadar ekranda kalır (sn).
+	constexpr double DoneTextTime = 7.0;
 }
 
 ARaftGate::ARaftGate()
@@ -82,14 +85,17 @@ void ARaftGate::Tick(float DeltaSeconds)
 	Super::Tick(DeltaSeconds);
 
 	ARaftModule* Given = Socket ? Socket->GetModule() : nullptr;
-	if (Given && State.Openness < 1.f)
+	if (Given)
 	{
-		State.Openness = FMath::Min(State.Openness + DeltaSeconds / OpenTime, 1.f);
-		Given->Operate(State.Openness);
-		UpdateLeaves();
+		if (State.Openness < 1.f)
+		{
+			State.Openness = FMath::Min(State.Openness + DeltaSeconds / OpenTime, 1.f);
+			UpdateLeaves();
+		}
+		Given->Operate(State.Openness, DeltaSeconds);
 	}
 
-	if (!Raft.IsValid() || State.bDone)
+	if (!Raft.IsValid() || !IsCurrent())
 	{
 		return;
 	}
@@ -108,6 +114,7 @@ void ARaftGate::Tick(float DeltaSeconds)
 	else if (Goal && FVector::Dist2D(Raft->GetDeckLocation(), Goal->GetActorLocation()) < GoalRadius)
 	{
 		State.bDone = true;
+		DoneTime = GetWorld()->GetTimeSeconds();
 		ReturnModule();
 		if (Checkpoint)
 		{
@@ -130,11 +137,29 @@ void ARaftGate::SetState(const FRaftGateState& NewState)
 {
 	State = NewState;
 	bMoored = false;
+	DoneTime = -DoneTextTime;
 	if (ARaftModule* Given = Socket ? Socket->GetModule() : nullptr)
 	{
-		Given->Operate(State.Openness);
+		Given->Operate(State.Openness, 0.f);
 	}
 	UpdateLeaves();
+}
+
+const ARaftGate* ARaftGate::FindActive(const UWorld& World)
+{
+	const ARaftGate* Active = nullptr;
+	for (TActorIterator<ARaftGate> It(&World); It; ++It)
+	{
+		if (It->State.bDone && World.GetTimeSeconds() - It->DoneTime < DoneTextTime)
+		{
+			return *It;
+		}
+		if (It->IsCurrent())
+		{
+			Active = *It;
+		}
+	}
+	return Active;
 }
 
 bool ARaftGate::HoldRaft(const AOceanDriftPlank& HeldRaft) const

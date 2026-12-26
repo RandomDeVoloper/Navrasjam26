@@ -49,8 +49,8 @@ public:
 	/** Sökülünce kaybolan yetenek ("yön kontrolü"). Modülü vermeden önce oyuncuya gösterilir. */
 	virtual FString GetAbilityName() const { return FString(); }
 
-	/** Verildiği mekanizmayı çalıştırırken görünen hareketi. Alpha 0..1. */
-	virtual void Operate(float Alpha) {}
+	/** Verildiği mekanizmayı çalıştırırken görünen hareketi. Alpha 0..1, mekanizma çalıştıkça her karede çağrılır. */
+	virtual void Operate(float Alpha, float DeltaSeconds) {}
 
 	/** Bir mekanizmaya verildi mi? Verilen modülü oyuncu geri sökemez. */
 	UFUNCTION(BlueprintPure, Category = "Modül")
@@ -96,6 +96,7 @@ public:
 	virtual void OnRemoved() override;
 	virtual FString GetModuleName() const override { return TEXT("Motor"); }
 	virtual FString GetAbilityName() const override { return TEXT("itki"); }
+	virtual void Operate(float Alpha, float DeltaSeconds) override { TurnPropeller(Alpha, DeltaSeconds); }
 	virtual FString GetPrompt() const override { return TEXT("Gaz kolunu tut"); }
 	virtual void Interact(ARaftCharacter& Player) override;
 	virtual FVector GetOperatorSpot() const override;
@@ -147,6 +148,9 @@ protected:
 	float SpinUpTime = 1.2f;
 
 private:
+	/** Pervaneyi döndürür. Power -1..1. */
+	void TurnPropeller(float Power, float DeltaSeconds);
+
 	/** Pervanenin gerçek dönüşü, -1..1. Gazı geriden izler. */
 	float Spin = 0.f;
 };
@@ -164,7 +168,7 @@ public:
 	virtual void OnRemoved() override { SetSteerAngle(0.f); }
 	virtual FString GetModuleName() const override { return TEXT("Dümen"); }
 	virtual FString GetAbilityName() const override { return TEXT("yön kontrolü"); }
-	virtual void Operate(float Alpha) override { SetSteerAngle(Alpha * MaxSteerAngle); }
+	virtual void Operate(float Alpha, float DeltaSeconds) override { SetSteerAngle(Alpha * MaxSteerAngle); }
 	virtual FString GetPrompt() const override { return TEXT("Dümene geç"); }
 	virtual void Interact(ARaftCharacter& Player) override;
 	virtual FVector GetOperatorSpot() const override;
