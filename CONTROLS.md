@@ -1,7 +1,24 @@
 # CTRL/DRIFT — Kontroller
 
-Giriş sistemi **Enhanced Input**. Input varlıkları `Content/ThirdPerson/Input/` altında
+Giriş sistemi **Enhanced Input**. Input varlıkları `Content/Input/` altında
 ve S01/S02'de **değiştirilmedi**.
+
+---
+
+## L_Sercu: okyanus ve sal
+
+Bu haritadaki karakter C++ sınıfı `ARaftCharacter` (`Source/NAVRASJAM/RaftCharacter.*`).
+Aşağıdaki izometrik bölümler `BP_ThirdPersonCharacter` içindir, burada geçerli değildir.
+
+| Giriş | Ne yapar |
+|---|---|
+| **W A S D** | Kameranın baktığı yöne göre yürür. |
+| Fare | Kamerayı çevirir. |
+| **Space** | Zıplama. |
+| **C** | Üçüncü şahıs ↔ birinci şahıs. |
+
+Denize düşen karakter salın ortasına geri konur. Kamera uzaklığı, geçiş süresi, tuş ve
+yürüme hızı `Oyuncu` aktörünün Details panelinden değişir.
 
 ---
 
