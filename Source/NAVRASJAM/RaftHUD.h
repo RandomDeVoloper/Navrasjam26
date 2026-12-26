@@ -4,12 +4,13 @@
 #include "GameFramework/HUD.h"
 #include "RaftHUD.generated.h"
 
-class AOceanDriftPlank;
-class ARaftCharacter;
-class ARaftRudder;
-class ARaftModule;
+class URaftHudRoot;
 
-/** Ekran yazıları: modüllerin durumu, basılabilecek tuşlar ve bataryanın beslediği akıntı göstergesi. */
+/**
+ * Ekran arayüzünün tek sahibi. Çizimi UMG yapar (RaftHudWidgets.*): modül kartları, pusula ve akıntı, hedef,
+ * ekipman paneli, etkileşim ipucu, bildirimler ve görev işaretleri. Aynı bilgiyi Canvas ile ikinci kez çizmez.
+ * PawnClientRestart yeni bir HUD aktörü kurar; eski HUD yok olurken widget'ı da kaldırır, böylece çoğalmaz.
+ */
 UCLASS()
 class NAVRASJAM_API ARaftHUD : public AHUD
 {
@@ -18,18 +19,11 @@ class NAVRASJAM_API ARaftHUD : public AHUD
 public:
 	ARaftHUD();
 
-	virtual void DrawHUD() override;
+protected:
+	virtual void BeginPlay() override;
+	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 
 private:
-	void DrawModules(const ARaftCharacter& Player, const AOceanDriftPlank& Raft);
-	void DrawCurrent(const AOceanDriftPlank& Raft);
-
-	/** Dümenin ortadan ne kadar çevrildiğini gösteren çubuk. */
-	void DrawRudder(const ARaftRudder& Rudder);
-
-	/** X ve Y ekranın oranı (0..1), FontSize 1080p'ye göre. */
-	void DrawLabel(const FString& Text, float X, float Y, int32 FontSize, const FLinearColor& Color, bool bCentered);
-
-	UPROPERTY()
-	TObjectPtr<UFont> LabelFont;
+	UPROPERTY(Transient)
+	TObjectPtr<URaftHudRoot> Root;
 };

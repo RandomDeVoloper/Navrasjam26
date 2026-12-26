@@ -33,6 +33,7 @@ void URaftCheckpoint::Capture()
 	const ARaftCharacter* Player = GetPlayer();
 	Carried = Player ? Player->GetCarriedModule() : nullptr;
 	CaptureTime = GetWorld()->GetTimeSeconds();
+	++CaptureCount;
 
 	for (TActorIterator<AOceanDriftPlank> It(GetWorld()); It; ++It)
 	{
@@ -56,6 +57,7 @@ void URaftCheckpoint::Capture()
 
 void URaftCheckpoint::Restore()
 {
+	++RestoreCount;
 	ARaftCharacter* Player = GetPlayer();
 	if (Player)
 	{

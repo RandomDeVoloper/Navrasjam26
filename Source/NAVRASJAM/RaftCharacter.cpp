@@ -421,6 +421,101 @@ ARaftModule* ARaftCharacter::FindModuleInReach() const
 		[](const ARaftModule& Module) { return Module.GetReachPoint(); });
 }
 
+FRaftPromptInfo ARaftCharacter::GetPromptInfo() const
+{
+	FRaftPromptInfo Info;
+	if (IsHandling()) { return Info; }
+	const auto Add = [&Info](const FKey& InKey, const FString& Action)
+	{
+		Info.Entries.Add({ InKey.GetDisplayName().ToString(), Action });
+	};
+
+	if (IsAtControls())
+	{
+		if (Controls->IsA<ARaftRudder>())
+		{
+			Info.Entries.Add({ TEXT("A/D"), TEXT("Dümen") });
+		}
+		if (Raft.IsValid() && Raft->FindModule<ARaftMotor>())
+		{
+			Info.Entries.Add({ TEXT("W/S"), TEXT("İleri / geri") });
+		}
+		if (const ARaftBrake* Brake = Raft.IsValid() ? Raft->FindModule<ARaftBrake>() : nullptr)
+		{
+			Add(BrakeKey, Brake->GetPrompt());
+		}
+		Add(InteractKey, TEXT("Bırak"));
+		return Info;
+	}
+
+	if (Carried.IsValid())
+	{
+		const FString Name = Carried->GetModuleName();
+		const ARaftSocket* Socket = FindSocketInReach();
+		if (Socket && Socket->GetModule())
+		{
+			Info.Result = TEXT("Bu yuva dolu.");
+			Info.bWarning = true;
+		}
+		else if (Socket && !Socket->Accepts(Carried.Get()))
+		{
+			// Yuva belirli bir tür istiyorsa gerçek gereksinimi söyle.
+			const UClass* Wanted = Socket->GetAcceptedModule().Get();
+			const FString WantedName = Wanted ? GetDefault<ARaftModule>(Wanted)->GetModuleName() : FString();
+			Info.Result = WantedName.IsEmpty() ? Name + TEXT(" bu yuvaya uymaz.") : FString::Printf(TEXT("Bu yuva %s istiyor."), *WantedName);
+			Info.bWarning = true;
+		}
+		else if (Socket)
+		{
+			Add(InstallKey, !Socket->LocksModule() ? Name + TEXT(" tak") : PendingGive == Socket ? TEXT("Onayla") : Name + TEXT(" ver"));
+			if (Socket->LocksModule())
+			{
+				const FString Ability = Carried->GetAbilityName();
+				Info.Result = Ability.IsEmpty()
+					? FString(TEXT("Bölüm bitene kadar kapıda kalır, sonra sala geri döner."))
+					: FString::Printf(TEXT("Verirsen salın %s bölüm bitene kadar devre dışı kalır; sonra geri döner."), *Ability);
+				Info.bWarning = PendingGive == Socket;
+			}
+		}
+
+        FTransform Place;
+		USceneComponent* Ground = nullptr;
+		if (FindDropPlace(Place, Ground))
+		{
+			Add(RemoveKey, Name + TEXT(" bırak"));
+		}
+		else if (Info.Entries.IsEmpty() && Info.Result.IsEmpty())
+		{
+			Info.Result = TEXT("Burada bırakılamaz.");
+		}
+		return Info;
+	}
+
+	const ARaftModule* Module = FindModuleInReach();
+	if (!Module)
+	{
+		return Info;
+	}
+	if (!Module->IsInstalled())
+	{
+		Add(RemoveKey, Module->GetModuleName() + TEXT(" al"));
+		return Info;
+	}
+	const FString Use = Module->GetPrompt();
+	if (!Use.IsEmpty())
+	{
+		Add(InteractKey, Use);
+	}
+	Add(RemoveKey, Module->GetModuleName() + TEXT(" sök"));
+
+	// Söküm kuralı CONTROLS.md'deki tabloyla aynı: modül yalnızca yuvasına takılıyken çalışır.
+	const FString Ability = Module->GetAbilityName();
+	if (!Ability.IsEmpty())
+	{
+		Info.Result = FString::Printf(TEXT("Söktüğünde salın %s devre dışı kalır."), *Ability);
+	}
+	return Info;
+}
 FString ARaftCharacter::GetPrompt() const
 {
 	const auto Key = [](const FKey& InKey, const FString& Action)

@@ -18,6 +18,25 @@ struct FInputActionValue;
 struct FRaftHandOver;
 struct FRaftLift;
 
+/** Ekrandaki tuş ipucunun bir satırı: tuşun adı ve yaptığı iş. */
+struct FRaftPromptEntry
+{
+	FString Key;
+	FString Action;
+};
+
+/** Şu an basılabilecek tuşlar ve işlemin gerçek sonucu ya da reddedilme gerekçesi. */
+struct FRaftPromptInfo
+{
+	TArray<FRaftPromptEntry> Entries;
+
+	/** Boş olabilir. Örneğin "Bu yuva Fren istiyor." ya da vermenin sonucu. */
+	FString Result;
+
+	/** Sonuç bir uyarı mı, yoksa yalnızca bilgi mi? */
+	bool bWarning = false;
+};
+
 /**
  * Salın üstünde gezen oyuncu. C tuşu üçüncü şahıs ile birinci şahıs arasında geçirir.
  * Tek kamera var: geçişte kamera kolu göz hizasına kadar kısalır, modeli oyuncudan gizler. Elleri doluyken yalnız kolları görünür.
@@ -57,8 +76,31 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Sal")
 	ARaftModule* GetCarriedModule() const { return Carried.Get(); }
 
-	/** Şu an basılabilecek tuşlar, ekranda gösterilir. */
+	/** Şu an basılabilecek tuşlar, tek satır. */
 	FString GetPrompt() const;
+
+	/** Şu an basılabilecek tuşlar ve işlemin sonucu; ekrandaki ipucu bunu çizer. */
+	FRaftPromptInfo GetPromptInfo() const;
+
+	/** Başında durulan dümen ya da motor, yoksa null. */
+	const ARaftModule* GetControls() const { return Controls.Get(); }
+
+	/** Erişilebilen en yakın yuva ya da modül, yoksa null. */
+	const ARaftSocket* GetSocketInReach() const { return FindSocketInReach(); }
+	const ARaftModule* GetModuleInReach() const { return FindModuleInReach(); }
+
+	/** Modülü vermek için ikinci basış bekleniyor mu? */
+	bool IsGivePending() const { return PendingGive.IsValid() && Carried.IsValid(); }
+
+	/** Kısa bildirimin metni ve kaçıncı olduğu: ekran yeni bildirimi sayıdan anlar. */
+	const FString& GetNotice() const { return Notice; }
+	int32 GetNoticeSerial() const { return NoticeSerial; }
+
+	const FKey& GetInteractKey() const { return InteractKey; }
+	const FKey& GetRemoveKey() const { return RemoveKey; }
+	const FKey& GetInstallKey() const { return InstallKey; }
+	const FKey& GetBrakeKey() const { return BrakeKey; }
+	const FKey& GetRestartKey() const { return RestartKey; }
 
 	/** Kayıp uyarısı ya da kısa bildirim; yoksa boş. */
 	FString GetWarning() const;
@@ -332,6 +374,7 @@ private:
 	TWeakObjectPtr<ARaftSocket> PendingGive;
 
 	FString Notice;
+	int32 NoticeSerial = 0;
 	double LastNotifyTime = -100.0;
 	double NoticeTime = -100.0;
 

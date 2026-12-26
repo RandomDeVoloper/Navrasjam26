@@ -29,6 +29,10 @@ public:
 	/** Son kayıttan bu yana geçen süre (sn). */
 	double GetAge() const;
 
+	/** Kaç kez kayıt alındı / geri dönüldü. Ekran, değişimi izleyip eski bildirimleri temizler. */
+	int32 GetCaptureCount() const { return CaptureCount; }
+	int32 GetRestoreCount() const { return RestoreCount; }
+
 protected:
 	virtual bool DoesSupportWorldType(const EWorldType::Type WorldType) const override;
 
@@ -48,4 +52,6 @@ private:
 	FVector RaftLocation = FVector::ZeroVector;
 	float RaftYaw = 0.f;
 	double CaptureTime = 0.0;
+	int32 CaptureCount = 0;
+	int32 RestoreCount = 0;
 };
