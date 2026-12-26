@@ -4,13 +4,16 @@
 #include "GameFramework/Actor.h"
 #include "RaftModules.generated.h"
 
+class AOceanDriftPlank;
+class ARaftCharacter;
+class UPointLightComponent;
 class UStaticMeshComponent;
 
 /**
  * Sala takılan modüllerin ortak tabanı.
  *
  * Orijin, bağlantı yuvasının üst yüzünün ortasıdır; +X salın önü. Hareketli her parça ayrı mesh'tir
- * ve kendi mili etrafında döner. Sınıflar yalnızca görünümü sürer, oynanış değerleri dışarıdan verilir.
+ * ve kendi mili etrafında döner. Modül sala bağlı olduğu sürece işini DriveRaft içinde yapar.
  */
 UCLASS(Abstract)
 class NAVRASJAM_API ARaftModule : public AActor
@@ -22,6 +25,40 @@ public:
 
 	virtual void OnConstruction(const FTransform& Transform) override;
 
+	/** Bağlı olduğu sal her karede çağırır. Modül kuvvetini burada uygular. */
+	virtual void DriveRaft(AOceanDriftPlank& Raft, float DeltaSeconds) {}
+
+	/** Yuvadan söküldü. Çalışan ne varsa o anda durur. */
+	virtual void OnRemoved() {}
+
+	/** Ekranda görünen adı. */
+	virtual FString GetModuleName() const { return FString(); }
+
+	/** Oyuncu yanındayken yapabileceği iş ("Freni çek"). Boşsa modül kullanılmaz, yalnızca sökülür. */
+	virtual FString GetPrompt() const { return FString(); }
+
+	/** Oyuncu etkileşim tuşuna bastı. */
+	virtual void Interact(ARaftCharacter& Player) {}
+
+	/** Modülü kullanan oyuncunun ayak bastığı yer, dünya konumu. */
+	virtual FVector GetOperatorSpot() const { return GetActorLocation(); }
+
+	/** Salın kıçından sarkar, bu yüzden yalnızca kendisi için ayrılmış yuvaya takılır. */
+	virtual bool NeedsOwnSocket() const { return false; }
+
+	/** Bir yuvaya takılı mı? */
+	UFUNCTION(BlueprintPure, Category = "Modül")
+	bool IsInstalled() const;
+
+	/** Uzaklık ölçülen nokta: takılıysa yuvası, değilse gövdesinin ortası. */
+	FVector GetReachPoint() const;
+
+	/** Elde ve yerde duruşu: kıçtan sarkan modüller yan yatar. */
+	FQuat GetRestRotation() const;
+
+	/** Gövdeyi saran kutu, GetRestRotation ile döndürülmüş. */
+	FBox GetRestBounds() const;
+
 protected:
 	/** Parçaları güncel değerlere göre yerleştirir. */
 	virtual void UpdateParts() {}
@@ -29,11 +66,14 @@ protected:
 	/** Yapıcıda mesh parçası ekler. bSolid: oyuncuya çarpar. */
 	UStaticMeshComponent* AddPart(const TCHAR* MeshName, const FVector& Location, bool bSolid, USceneComponent* Parent = nullptr);
 
+	/** Yapıcıda görünmez bir engel kutusu ekler. */
+	void AddBlocker(const TCHAR* Name, const FVector& Location, const FVector& HalfSize);
+
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Modül")
 	TObjectPtr<USceneComponent> ModuleRoot;
 };
 
-/** Dıştan takma motor: bağlantı aparatı, dönen gövde, pervane. */
+/** Dıştan takma motor: bağlantı aparatı, dönen gövde, pervane. Kendi gücüyle çalışır, bataryaya bağlı değildir. */
 UCLASS()
 class NAVRASJAM_API ARaftMotor : public ARaftModule
 {
@@ -42,18 +82,26 @@ class NAVRASJAM_API ARaftMotor : public ARaftModule
 public:
 	ARaftMotor();
 
-	virtual void Tick(float DeltaSeconds) override;
+	virtual void DriveRaft(AOceanDriftPlank& Raft, float DeltaSeconds) override;
+	virtual void OnRemoved() override;
+	virtual FString GetModuleName() const override { return TEXT("Motor"); }
+	virtual FString GetPrompt() const override { return TEXT("Gaz kolunu tut"); }
+	virtual void Interact(ARaftCharacter& Player) override;
+	virtual FVector GetOperatorSpot() const override;
+	virtual bool NeedsOwnSocket() const override { return true; }
 
-	/** Gaz: -1 tam geri, 1 tam ileri. Pervane bu oranda döner. */
+	/** Gaz, 0..1. Yalnızca ileri iter. */
 	UFUNCTION(BlueprintCallable, Category = "Modül")
 	void SetThrottle(float NewThrottle);
 
-	/** Gövdenin sağa sola dönüşü (derece). */
+	UFUNCTION(BlueprintPure, Category = "Modül")
+	float GetThrottle() const { return Throttle; }
+
+	/** Gövdenin dönüşü (derece). Artı değer ileri giderken salı sağa döndürür. */
 	UFUNCTION(BlueprintCallable, Category = "Modül")
 	void SetSteerAngle(float NewAngle);
 
 protected:
-	virtual void BeginPlay() override;
 	virtual void UpdateParts() override;
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Modül")
@@ -65,7 +113,7 @@ protected:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Modül")
 	TObjectPtr<UStaticMeshComponent> Propeller;
 
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Modül", meta = (ClampMin = "-1", ClampMax = "1"))
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Modül", meta = (ClampMin = "0", ClampMax = "1"))
 	float Throttle = 0.f;
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Modül", meta = (ClampMin = "-35", ClampMax = "35"))
@@ -74,9 +122,21 @@ protected:
 	/** Tam gazda pervane hızı (devir/dakika). */
 	UPROPERTY(EditAnywhere, Category = "Modül", meta = (ClampMin = "0"))
 	float MaxPropellerRPM = 900.f;
+
+	/** Tam gazda salın suda ulaştığı hız (cm/sn). */
+	UPROPERTY(EditAnywhere, Category = "Modül", meta = (ClampMin = "0"))
+	float MaxSpeed = 400.f;
+
+	/** Pervanenin durağandan tam hıza çıkma süresi (sn). */
+	UPROPERTY(EditAnywhere, Category = "Modül", meta = (ClampMin = "0.01"))
+	float SpinUpTime = 1.2f;
+
+private:
+	/** Pervanenin gerçek dönüşü, 0..1. Gazı geriden izler. */
+	float Spin = 0.f;
 };
 
-/** Dümen: simit, itme çubuğu ve kıçtaki yön kanadı birlikte hareket eder. */
+/** Dümen: simit, itme çubuğu ve kıçtaki yön kanadı birlikte hareket eder. Su akmıyorsa döndürmez. */
 UCLASS()
 class NAVRASJAM_API ARaftRudder : public ARaftModule
 {
@@ -85,9 +145,23 @@ class NAVRASJAM_API ARaftRudder : public ARaftModule
 public:
 	ARaftRudder();
 
-	/** Kanadın açısı (derece). Simit ve çubuk buna uyar. */
+	virtual void DriveRaft(AOceanDriftPlank& Raft, float DeltaSeconds) override;
+	virtual void OnRemoved() override { SetSteerAngle(0.f); }
+	virtual FString GetModuleName() const override { return TEXT("Dümen"); }
+	virtual FString GetPrompt() const override { return TEXT("Dümene geç"); }
+	virtual void Interact(ARaftCharacter& Player) override;
+	virtual FVector GetOperatorSpot() const override;
+	virtual bool NeedsOwnSocket() const override { return true; }
+
+	/** Dümen açısı (derece). Artı değer ileri giderken salı sağa döndürür; simit, çubuk ve kanat buna uyar. */
 	UFUNCTION(BlueprintCallable, Category = "Modül")
 	void SetSteerAngle(float NewAngle);
+
+	UFUNCTION(BlueprintPure, Category = "Modül")
+	float GetSteerAngle() const { return SteerAngle; }
+
+	/** Dümenin iki yana en çok açısı (derece). */
+	static constexpr float MaxSteerAngle = 35.f;
 
 protected:
 	virtual void UpdateParts() override;
@@ -110,9 +184,13 @@ protected:
 	/** Kanat 1 derece dönerken simit kaç derece döner. */
 	UPROPERTY(EditAnywhere, Category = "Modül", meta = (ClampMin = "0"))
 	float WheelRatio = 8.f;
+
+	/** Kanadın suyu tutma gücü (1/sn). Yükseldikçe sal daha keskin döner. */
+	UPROPERTY(EditAnywhere, Category = "Modül", meta = (ClampMin = "0"))
+	float BladeGrip = 0.25f;
 };
 
-/** Fren: kademeli kol. */
+/** Su freni: kademeli kol. Çekiliyken salı akıntıya ve motora karşı tutar. */
 UCLASS()
 class NAVRASJAM_API ARaftBrake : public ARaftModule
 {
@@ -121,11 +199,25 @@ class NAVRASJAM_API ARaftBrake : public ARaftModule
 public:
 	ARaftBrake();
 
+	virtual void DriveRaft(AOceanDriftPlank& Raft, float DeltaSeconds) override;
+	virtual void OnRemoved() override { SetBrake(0.f); }
+	virtual FString GetModuleName() const override { return TEXT("Fren"); }
+	virtual FString GetPrompt() const override;
+	virtual void Interact(ARaftCharacter& Player) override { Toggle(); }
+
+	/** Çekiliyse bırakır, serbestse çeker. */
+	UFUNCTION(BlueprintCallable, Category = "Modül")
+	void Toggle();
+
 	/** 0 = serbest (kol öne yatık), 1 = tam fren (kol geride). */
 	UFUNCTION(BlueprintCallable, Category = "Modül")
 	void SetBrake(float NewBrake);
 
+	UFUNCTION(BlueprintPure, Category = "Modül")
+	float GetBrake() const { return Brake; }
+
 protected:
+	virtual void BeginPlay() override;
 	virtual void UpdateParts() override;
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Modül")
@@ -140,9 +232,21 @@ protected:
 	/** Kolun dikten öne ve geriye en çok yatışı (derece). */
 	UPROPERTY(EditAnywhere, Category = "Modül", meta = (ClampMin = "0", ClampMax = "45"))
 	float LeverRange = 32.f;
+
+	/** Tam frende hızın ne kadar çabuk söndüğü (1/sn). */
+	UPROPERTY(EditAnywhere, Category = "Modül", meta = (ClampMin = "0"))
+	float BrakeStrength = 1.f;
+
+	/** Kolun bir uçtan öbürüne gitme süresi (sn). */
+	UPROPERTY(EditAnywhere, Category = "Modül", meta = (ClampMin = "0.01"))
+	float LeverTime = 0.4f;
+
+private:
+	/** Kolun gittiği yer. */
+	float TargetBrake = 0.f;
 };
 
-/** Batarya: beşik salda kalır, üstündeki ünite taşınabilir. */
+/** Batarya: salın ışığını ve ekrandaki akıntı göstergesini besler. */
 UCLASS()
 class NAVRASJAM_API ARaftBattery : public ARaftModule
 {
@@ -151,9 +255,16 @@ class NAVRASJAM_API ARaftBattery : public ARaftModule
 public:
 	ARaftBattery();
 
+	virtual void DriveRaft(AOceanDriftPlank& Raft, float DeltaSeconds) override;
+	virtual void OnRemoved() override;
+	virtual FString GetModuleName() const override { return TEXT("Batarya"); }
+
 	/** Doluluk 0..1. Göstergenin 8 ışığı buna göre yanar, azaldıkça yeşilden kırmızıya döner. */
 	UFUNCTION(BlueprintCallable, Category = "Modül")
 	void SetCharge(float NewCharge);
+
+	UFUNCTION(BlueprintPure, Category = "Modül")
+	float GetCharge() const { return Charge; }
 
 protected:
 	virtual void BeginPlay() override;
@@ -167,6 +278,10 @@ protected:
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Modül", meta = (ClampMin = "0", ClampMax = "1"))
 	float Charge = 0.75f;
+
+	/** Salın ışığı. Yalnızca batarya sala takılıyken yanar. */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Modül")
+	TObjectPtr<UPointLightComponent> Light;
 };
 
 /**
@@ -190,7 +305,11 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Yuva")
 	ARaftModule* GetModule() const;
 
-	/** Modülü yuvaya oturtur. Yuva doluysa false döner. */
+	/** Bu modül buraya takılabilir mi? Yuvanın boş olup olmadığına bakmaz. */
+	UFUNCTION(BlueprintPure, Category = "Yuva")
+	bool Accepts(const ARaftModule* Module) const;
+
+	/** Modülü yuvaya oturtur. Yuva doluysa ya da modül uymuyorsa false döner. */
 	UFUNCTION(BlueprintCallable, Category = "Yuva")
 	bool InstallModule(ARaftModule* Module);
 
@@ -207,6 +326,10 @@ protected:
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Yuva")
 	TArray<TObjectPtr<UStaticMeshComponent>> Clamps;
+
+	/** Yalnızca bu tür modül takılır. Boşsa kıçtan sarkmayan her modül olur. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Yuva")
+	TSubclassOf<ARaftModule> AcceptedModule;
 
 	/** Kıskaçların açılıp kapanma süresi (sn). */
 	UPROPERTY(EditAnywhere, Category = "Yuva", meta = (ClampMin = "0.01"))

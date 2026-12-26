@@ -10,6 +10,7 @@
 #include "GameFramework/SpringArmComponent.h"
 #include "GerstnerWaterWaves.h"
 #include "Materials/MaterialInstanceDynamic.h"
+#include "RaftModules.h"
 #include "TimerManager.h"
 #include "UObject/ConstructorHelpers.h"
 #include "WaterBodyComponent.h"
@@ -135,6 +136,47 @@ float AOceanDriftPlank::ResolveDriftYaw() const
 	return DriftYaw;
 }
 
+FVector AOceanDriftPlank::GetDriftVelocity() const
+{
+	return FRotator(0.f, ResolveDriftYaw(), 0.f).Vector() * DriftSpeed;
+}
+
+float AOceanDriftPlank::GetSpeedThroughWater() const
+{
+	return (PlankMesh->GetPhysicsLinearVelocity() - GetDriftVelocity()) | PlankMesh->GetForwardVector().GetSafeNormal2D();
+}
+
+float AOceanDriftPlank::GetDragRate() const
+{
+	return HorizontalDrag * WoodDensity / SeaWaterDensity;
+}
+
+void AOceanDriftPlank::DriveModules(float DeltaSeconds)
+{
+	TArray<AActor*> Attached;
+	GetAttachedActors(Attached, /*bResetArray=*/true, /*bRecursivelyIncludeAttachedActors=*/true);
+
+	Modules.Reset();
+	for (AActor* Actor : Attached)
+	{
+		ARaftModule* Module = Cast<ARaftModule>(Actor);
+		if (Module && Module->IsInstalled())
+		{
+			Modules.Add(Module);
+		}
+	}
+	for (ARaftModule* Module : Modules)
+	{
+		Module->DriveRaft(*this, DeltaSeconds);
+	}
+
+	// İlerleyen gövde yana kaymaya direnir, böylece sal burnunun baktığı yöne gider.
+	const FVector Right = PlankMesh->GetRightVector().GetSafeNormal2D();
+	const double SideSpeed = (PlankMesh->GetPhysicsLinearVelocity() - GetDriftVelocity()) | Right;
+	const double Grip = FMath::Min(KeelGrip * FMath::Abs(GetSpeedThroughWater()), 2.0);
+	PlankMesh->AddForce(-Right * SideSpeed * Grip, NAME_None, /*bAccelChange=*/true);
+}
+
 void AOceanDriftPlank::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
@@ -149,7 +191,7 @@ void AOceanDriftPlank::Tick(float DeltaSeconds)
 	const double PointVolume = PlankSize.X * PlankSize.Y * PlankSize.Z / NumSamples;
 	const double PointMass = PlankMesh->GetMass() / NumSamples;
 	const double PointBuoyancy = SeaWaterDensity * KgPerM3ToKgPerCm3 * PointVolume * Gravity;
-	const FVector DriftVelocity = FRotator(0.f, ResolveDriftYaw(), 0.f).Vector() * DriftSpeed;
+	const FVector DriftVelocity = GetDriftVelocity();
 
 	const FVector Center = PlankMesh->Bounds.Origin;
 	const FQuat Rotation = PlankMesh->GetComponentQuat();
@@ -201,6 +243,7 @@ void AOceanDriftPlank::Tick(float DeltaSeconds)
 	}
 	bHasLastWaterZ = bAllSampled;
 
+	DriveModules(DeltaSeconds);
 	UpdateWetMap(*Water, DeltaSeconds);
 }
 
