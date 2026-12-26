@@ -6,13 +6,17 @@
 #include "RaftCharacter.generated.h"
 
 class AOceanDriftPlank;
+class ARaftBrake;
 class ARaftModule;
 class ARaftSocket;
 class UCameraComponent;
 class UInputAction;
 class UInputMappingContext;
+class URaftArmsComponent;
 class USpringArmComponent;
 struct FInputActionValue;
+struct FRaftHandOver;
+struct FRaftLift;
 
 /** Ekrandaki tuş ipucunun bir satırı: tuşun adı ve yaptığı iş. */
 struct FRaftPromptEntry
@@ -35,7 +39,7 @@ struct FRaftPromptInfo
 
 /**
  * Salın üstünde gezen oyuncu. C tuşu üçüncü şahıs ile birinci şahıs arasında geçirir.
- * Tek kamera var: geçişte kamera kolu göz hizasına kadar kısalır, modeli oyuncudan gizler.
+ * Tek kamera var: geçişte kamera kolu göz hizasına kadar kısalır, modeli oyuncudan gizler. Elleri doluyken yalnız kolları görünür.
  */
 UCLASS()
 class NAVRASJAM_API ARaftCharacter : public ACharacter
@@ -64,6 +68,9 @@ public:
 
 	UFUNCTION(BlueprintPure, Category = "Sal")
 	bool IsAtControls() const { return Controls.IsValid(); }
+
+	/** Frenin yanına geçip kolunu çeker ya da iter. */
+	void PullLever(ARaftBrake& Brake);
 
 	/** Elinde taşıdığı modül, yoksa null. */
 	UFUNCTION(BlueprintPure, Category = "Sal")
@@ -98,8 +105,15 @@ public:
 	/** Kayıp uyarısı ya da kısa bildirim; yoksa boş. */
 	FString GetWarning() const;
 
-	/** Modülü eline alır. */
+	/** Modülü alma hareketi olmadan, doğrudan eline verir. */
 	void PickUp(ARaftModule& Module);
+
+	/** Modülü alıyor, takıyor, bırakıyor ya da kolunu çekiyor mu? Bu sırada yürüyemez, tuşlar çalışmaz. */
+	UFUNCTION(BlueprintPure, Category = "Sal")
+	bool IsHandling() const { return Handling != EHandling::None; }
+
+	/** Eldeki ya da ele geçmekte olan modülün bu karedeki yeri; animasyon okur. */
+	FRaftHandOver GetHandOver() const;
 
 	/** Kumandayı ve elindekini bırakır. Modülü bir yere koymaz, bunu çağıran yapar. */
 	void ReleaseCarried();
@@ -119,6 +133,10 @@ protected:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Kamera")
 	TObjectPtr<UCameraComponent> FollowCamera;
 
+	/** Birinci şahısta görünen kollar. */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Kamera")
+	TObjectPtr<URaftArmsComponent> Arms;
+
 	/** Oyun birinci şahısta mı başlasın? */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Kamera")
 	bool bFirstPerson = false;
@@ -129,6 +147,17 @@ protected:
 	/** Üçüncü şahısta kameranın karaktere uzaklığı (cm). */
 	UPROPERTY(EditAnywhere, Category = "Kamera", meta = (ClampMin = "100"))
 	float ThirdPersonDistance = 420.f;
+
+	/** Birinci şahısta eldeki modül ve kollar görüşe girsin diye bu kadar öne ve yukarı kayar (cm). */
+	UPROPERTY(EditAnywhere, Category = "Kamera")
+	FVector HoldViewOffset = FVector(30.0, 0.0, 28.0);
+
+	/** Birinci şahısta dümendeyken gözün yeri (cm) ve bakışın eğimi (derece): hem simit hem ufuk görünsün. */
+	UPROPERTY(EditAnywhere, Category = "Kamera")
+	FVector HelmEyeOffset = FVector(-30.0, 0.0, -12.0);
+
+	UPROPERTY(EditAnywhere, Category = "Kamera", meta = (ClampMin = "-60", ClampMax = "20"))
+	float HelmViewPitch = -20.f;
 
 	/** İki bakış arasındaki geçiş süresi (sn). */
 	UPROPERTY(EditAnywhere, Category = "Kamera", meta = (ClampMin = "0"))
@@ -165,6 +194,10 @@ protected:
 	/** Modüle bu uzaklıktan erişilir (cm). */
 	UPROPERTY(EditAnywhere, Category = "Sal", meta = (ClampMin = "50"))
 	float InteractReach = 170.f;
+
+	/** Modülün yerinden ellerin yoluna ya da ellerden yerine kayma süresi (sn). Ne kadar dönmesi gerekiyorsa o kadar uzar, en çok iki kat. */
+	UPROPERTY(EditAnywhere, Category = "Sal", meta = (ClampMin = "0"))
+	float HandOverTime = 0.35f;
 
 	/** Gaz kolunun boştan tam ileriye çıkma süresi (sn). */
 	UPROPERTY(EditAnywhere, Category = "Sal", meta = (ClampMin = "0.1"))
@@ -220,14 +253,59 @@ private:
 	/** Kumandadayken kamerayı dönüşe katar: sal savrulur, ufuk yatar. Bırakınca yumuşakça sıfırlanır. */
 	void UpdateTurnView(float DeltaSeconds);
 
+	/** Birinci şahısta gözü eğilen başla indirir, bakışı ellerin işine çevirir. */
+	void UpdateEye(float DeltaSeconds);
+
+	/** Gövdenin pozu hesaplanınca kolları ve eldeki modülü birinci şahıstaki yerine koyar. */
+	void UpdateArms();
+
+	/** Kumandanın başına kayar, elleri kumandada tutar. */
+	void UpdateControls(float DeltaSeconds);
+
 	void Interact();
 	void InstallModule();
 
 	/** Elindeki modülü yere bırakır; eli boşsa en yakındakini söker ya da yerden alır. */
 	void RemoveModule();
 
-	/** Elindeki modülün altındaki zemin. Bırakacak yer yoksa false döner. */
-	bool FindDropSpot(FHitResult& Ground) const;
+	/** Modülün başına geçip alma ya da koyma hareketini başlatır. Yeri HandledParent'a göre PlaceInParent. */
+	enum class EHandling : uint8 { None, Take, Put, Use };
+	void StartHandling(EHandling Kind, ARaftModule& Module, USceneComponent* Parent, const FTransform& Place, bool bAtSocket);
+	void UpdateHandling(float DeltaSeconds);
+	void CancelHandling();
+
+	/** Eller değdi: modülü yerinden ayırır. */
+	void Grab(ARaftModule& Module);
+
+	/** Eller bıraktı: modülü yerine bağlar. Yuva artık almıyorsa false döner. */
+	bool Release(ARaftModule& Module);
+
+	/** Modülün hangi yanında durulacağını seçer. */
+	void ChooseSide();
+
+	/** Hareketteki tutuşun modüle oturması için durulacak yer ve bakılacak yön. */
+	FVector GetStandSpot(double Turn, double& OutYaw) const;
+
+	/** Kapsülü Actor ile çarpıştırmaz; içinden çıkınca UpdatePassables geri açar. */
+	void PassThrough(AActor* Actor);
+	void UpdatePassables();
+
+	/** Durulacak yere yürür. Vardıysa ya da yol uzun sürdüyse true döner. */
+	bool WalkToSpot(float DeltaSeconds);
+
+	const FRaftLift& GetLift() const;
+
+	/** Bu iş için oynayan hareket. */
+	UAnimSequence* GetMotion() const;
+
+	/** Ellerin modüle değdiği ya da onu bıraktığı an, hareketin içinde (sn). */
+	float GetContactTime() const;
+
+	/** Modülün alındığı ya da konacağı yer, dünya uzayında. */
+	FTransform GetPlace() const;
+
+	/** Elindeki modülün bırakılınca duracağı yer. Bırakacak yer yoksa false döner. */
+	bool FindDropPlace(FTransform& Place, USceneComponent*& Ground) const;
 	void ToggleBrake();
 	void DriveRaft(float DeltaSeconds);
 
@@ -243,7 +321,51 @@ private:
 	/** Başında durulan dümen ya da motor. */
 	TWeakObjectPtr<ARaftModule> Controls;
 
+	/** Ellerin tuttuğu kumanda. Bırakınca eller ayrılana kadar kalır. */
+	TWeakObjectPtr<ARaftModule> Held;
+
+	/** Kumandanın başına geçeli kaç saniye oldu. */
+	float ControlTime = 0.f;
+
+	/** Kumandaya geçerken karakterin durduğu yer, modülün uzayında. */
+	FTransform ControlStart;
+
+	/** Ellerin kumandayı tutma ağırlığı. */
+	float HoldAlpha = 0.f;
+
 	TWeakObjectPtr<ARaftModule> Carried;
+
+	EHandling Handling = EHandling::None;
+
+	/** Alınan, takılan ya da bırakılan modül. */
+	TWeakObjectPtr<ARaftModule> Handled;
+
+	/** Kapsülün çarpışmadığı modül ve yuva: elleri yetişecek kadar yaklaşabilsin, yuvanın kenarına tırmanmasın. */
+	TArray<TWeakObjectPtr<AActor>> Passables;
+
+	TWeakObjectPtr<USceneComponent> HandledParent;
+	FTransform PlaceInParent;
+	bool bHandlingAtSocket = false;
+
+	/** Modülün hareketteki yeri, karakterin uzayında; eller değdiği ya da bıraktığı anda. */
+	FTransform MotionPlace;
+
+	/** Modülün tutulduğu yan, kendi dikey ekseninde (derece). */
+	double HandledTurn = 0.0;
+
+	/** Hareketin başından beri geçen süre (sn). Yerine yürürken eksi. */
+	float HandlingTime = 0.f;
+
+	/** Yürümeye izin verilen an (sn). */
+	float HandlingEnd = 0.f;
+	float WalkTime = 0.f;
+	float CarryTurnSpeed = 0.f;
+	float HandOverLength = 0.f;
+
+	/** Son adım: hareket başlarken kalan yol ve dönüş, yumuşatılarak tamamlanır. */
+	FVector StepLeft = FVector::ZeroVector;
+	double TurnLeft = 0.0;
+	double StepDone = 0.0;
 
 	/** Modülü vermek için ikinci kez basılması beklenen yuva. */
 	TWeakObjectPtr<ARaftSocket> PendingGive;
@@ -263,6 +385,18 @@ private:
 
 	/** Kameranın salın gerisinde kaldığı açı (derece). Kontrol açısına eklenmiş durumda. */
 	float TurnSwing = 0.f;
+
+	/** Birinci şahısta gözün olağan yerinden kayması (cm, karakterin uzayında). */
+	FVector EyeShift = FVector::ZeroVector;
+
+	/** Dümende göz geri çekilince görünen omuzlar da onunla gelir (karakter uzayı). */
+	FVector ShoulderShift = FVector::ZeroVector;
+
+	/** Kolların görüşe kayma ağırlığı, 0..1. */
+	float HoldView = 0.f;
+
+	/** Eğilmeden önceki bakış eğimi (derece). Bakış zaten eğilmediyse boş. */
+	TOptional<double> PitchBefore;
 
 	/** Kameranın şu anki yatması (derece). */
 	float ViewRoll = 0.f;

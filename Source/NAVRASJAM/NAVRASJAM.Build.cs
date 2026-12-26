@@ -9,7 +9,8 @@ public class NAVRASJAM : ModuleRules
 		// Water: okyanus yuzeyinin yuksekligini ve egimini okumak icin.
 		PublicDependencyModuleNames.AddRange(new string[] { "Core", "CoreUObject", "Engine", "InputCore", "EnhancedInput", "Water" });
 
-		// Slate, SlateCore, UMG: ekran arayuzu (RaftHUD ve RaftHudWidgets).
-		PrivateDependencyModuleNames.AddRange(new string[] { "Slate", "SlateCore", "UMG" });
+		// Slate: ekran yazılarının fontu (RaftHUD).
+		// AnimationCore: elleri modüle oturtan iki kemikli IK (RaftAnimInstance).
+		PrivateDependencyModuleNames.AddRange(new string[] { "Slate", "SlateCore", "AnimationCore" });
 	}
 }

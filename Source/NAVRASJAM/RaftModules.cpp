@@ -1,5 +1,6 @@
 #include "RaftModules.h"
 
+#include "Animation/AnimSequence.h"
 #include "Components/BoxComponent.h"
 #include "Components/PointLightComponent.h"
 #include "Components/SceneComponent.h"
@@ -23,10 +24,24 @@ namespace
 	const FVector PackLocation(0.0, 0.0, 4.0);
 
 	// Dümencinin bastığı tırtıklı sacın üstü.
-	const FVector HelmStand(-80.0, -2.0, 7.5);
+	const FVector HelmStand(-59.0, 0.0, 7.5);
+
+	// Simidin kulpları arasındaki açı ve elin tuttuğu kulpla aşağı ve yukarı ne kadar gidebildiği (derece).
+	constexpr double SpokeStep = 45.0;
+	constexpr double HandDown = 20.0;
+	constexpr double HandUp = 35.0;
+
+	// El kulptan kulpa bu sürede (sn), simitten bu kadar ayrılarak (cm) geçer.
+	constexpr float RegripTime = 0.15f;
+	constexpr double RegripLift = 6.0;
+
+	// Gaz kolunun tutulan yeri, ekseni ve tam gazda bileğin dönüşü (derece).
+	const FVector TillerGrip(-60.0, 0.0, 43.4);
+	const FVector TillerAxis(1.0, 0.0, 0.13);
+	constexpr double TillerTwist = 35.0;
 
 	// Gaz kolunun yanı, güverte üstü.
-	const FVector ThrottleStand(-30.0, 75.0, -ARaftSocket::Height);
+	const FVector ThrottleStand(-46.0, 47.0, -ARaftSocket::Height);
 
 	// Açık kıskacın geriye kayması (cm).
 	constexpr double ClampTravel = 5.4;
@@ -49,6 +64,29 @@ namespace
 		const FString Path = FString::Printf(TEXT("/Game/CtrlDrift/Art/Meshes/Modules/%s.%s"), MeshName, MeshName);
 		Component.SetStaticMesh(LoadObject<UStaticMesh>(nullptr, *Path));
 		SetUpCollision(Component, bSolid);
+	}
+
+	UAnimSequence* LoadMotion(const TCHAR* Name)
+	{
+		return LoadObject<UAnimSequence>(nullptr, *FString::Printf(TEXT("/Game/Characters/MechanicGirl/Carry/Carry_%s.Carry_%s"), Name, Name));
+	}
+
+	// Point'ten geçen eksende dönüş.
+	FTransform TurnAround(const FVector& Point, const FQuat& Rotation)
+	{
+		return FTransform(Rotation, Point - Rotation.RotateVector(Point));
+	}
+
+	FRaftLift LoadLift(const TCHAR* Take, float GrabTime, const TCHAR* Put, float ReleaseTime, const FVector& GripPoint, TArray<float> Turns = {})
+	{
+		FRaftLift Lift;
+		Lift.Take = LoadMotion(Take);
+		Lift.GrabTime = GrabTime;
+		Lift.Put = LoadMotion(Put);
+		Lift.ReleaseTime = ReleaseTime;
+		Lift.GripPoint = GripPoint;
+		Lift.Turns = MoveTemp(Turns);
+		return Lift;
 	}
 }
 
@@ -98,16 +136,6 @@ FVector ARaftModule::GetReachPoint() const
 		: GetActorTransform().TransformPosition(CalculateComponentsBoundingBoxInLocalSpace(/*bNonColliding=*/true).GetCenter());
 }
 
-FQuat ARaftModule::GetRestRotation() const
-{
-	return NeedsOwnSocket() ? FQuat(FVector::ForwardVector, UE_DOUBLE_HALF_PI) : FQuat::Identity;
-}
-
-FBox ARaftModule::GetRestBounds() const
-{
-	return CalculateComponentsBoundingBoxInLocalSpace(/*bNonColliding=*/true).TransformBy(FTransform(GetRestRotation()));
-}
-
 void ARaftModule::OnConstruction(const FTransform& Transform)
 {
 	Super::OnConstruction(Transform);
@@ -121,6 +149,13 @@ ARaftMotor::ARaftMotor()
 	Mount = AddPart(TEXT("SM_Motor_Mount"), FVector::ZeroVector, true);
 	Body = AddPart(TEXT("SM_Motor_Body"), FVector(SteerAxisX, 0.0, 0.0), true);
 	Propeller = AddPart(TEXT("SM_Motor_Propeller"), PropellerLocation, false, Body);
+
+	// Kirişinden, iki elle alttan. Yuvada da yerde de taşırken de aynı yerden.
+	Grip.Hold = LoadMotion(TEXT("Motor_Hold"));
+	Grip.InHand = FTransform(FQuat(-0.24628, -0.54441, -0.62291, 0.50492), FVector(-26.602, -13.656, 18.694));
+	Grip.Ground = LoadLift(TEXT("Motor_PickUp"), 0.6f, TEXT("Motor_PutDown"), 1.192f, FVector(-49.0, 11.0, 3.0), {0.f});
+	Grip.Socket = LoadLift(TEXT("Motor_Unmount"), 0.6f, TEXT("Motor_Mount"), 1.154f, FVector(-49.0, 11.0, 3.0), {0.f});
+	Grip.Operate = LoadMotion(TEXT("Motor_Use"));
 }
 
 void ARaftMotor::TurnPropeller(float Power, float DeltaSeconds)
@@ -170,6 +205,15 @@ FVector ARaftMotor::GetOperatorSpot() const
 	return GetActorTransform().TransformPosition(ThrottleStand);
 }
 
+FRaftHandle ARaftMotor::GetHandle(bool bLeft) const
+{
+	FRaftHandle Handle;
+	Handle.bHeld = bLeft; // Sağ el dizde durur.
+	Handle.Place = TurnAround(TillerGrip, FQuat(TillerAxis.GetSafeNormal(), FMath::DegreesToRadians(Throttle * TillerTwist)))
+		* TurnAround(FVector(SteerAxisX, 0.0, 0.0), Body->GetRelativeRotation().Quaternion()) * GetActorTransform();
+	return Handle;
+}
+
 void ARaftMotor::SetSteerAngle(float NewAngle)
 {
 	SteerAngle = FMath::Clamp(NewAngle, -35.f, 35.f);
@@ -190,6 +234,13 @@ ARaftRudder::ARaftRudder()
 	AddBlocker(TEXT("PostBlocker"), FVector(0.0, 0.0, 50.0), FVector(16.0, 16.0, 50.0));
 	AddBlocker(TEXT("StepBlocker"), FVector(-72.5, -2.0, -1.0), FVector(28.5, 21.5, 8.2));
 	Wheel = AddPart(TEXT("SM_Rudder_Wheel"), WheelLocation, false);
+
+	// Direğinden, yan yatık.
+	Grip.Hold = LoadMotion(TEXT("Rudder_Hold"));
+	Grip.InHand = FTransform(FQuat(-0.96798, -0.09790, -0.16273, 0.16415), FVector(-16.030, 9.722, 15.715));
+	Grip.Ground = LoadLift(TEXT("Rudder_PickUp"), 0.47f, TEXT("Rudder_PutDown"), 0.869f, FVector(8.0, 15.0, 40.0), {0.f});
+	Grip.Socket = LoadLift(TEXT("Rudder_Unmount"), 0.45f, TEXT("Rudder_Mount"), 0.93f, FVector(0.0, 0.0, 50.0), {0.f}); // Simidin ve sacın olmadığı yan.
+	Grip.Operate = LoadMotion(TEXT("Rudder_Use"));
 
 	static ConstructorHelpers::FObjectFinder<USoundBase> SteerSoundA(TEXT("/Game/Sfx/SW_Dumen.SW_Dumen"));
 	static ConstructorHelpers::FObjectFinder<USoundBase> SteerSoundB(TEXT("/Game/Sfx/SW_Dumen_Spin.SW_Dumen_Spin"));
@@ -228,6 +279,40 @@ FVector ARaftRudder::GetOperatorSpot() const
 	return GetActorTransform().TransformPosition(HelmStand);
 }
 
+void ARaftRudder::UpdateHands(float DeltaSeconds)
+{
+	for (FWheelHand& Hand : Hands)
+	{
+		Hand.Moved = FMath::Min(1.f, Hand.Moved + DeltaSeconds / RegripTime);
+	}
+	for (int32 Index = 0; Index < 2; ++Index)
+	{
+		// Artı açı saat yönü: sol el yukarı, sağ el aşağı gider. İki el aynı anda bırakmaz.
+		const bool bLeft = Index == 0;
+		FWheelHand& Hand = Hands[Index];
+		const double Angle = SteerAngle * WheelRatio - Hand.Spoke * SpokeStep;
+		const double Step = Angle > (bLeft ? HandUp : HandDown) ? 1.0 : Angle < (bLeft ? -HandDown : -HandUp) ? -1.0 : 0.0;
+		if (Step != 0.0 && Hand.Moved >= 1.f && Hands[1 - Index].Moved >= 1.f)
+		{
+			Hand.Spoke += FMath::RoundToInt32(Step);
+			Hand.From = Step * SpokeStep;
+			Hand.Moved = 0.f;
+		}
+	}
+}
+
+FRaftHandle ARaftRudder::GetHandle(bool bLeft) const
+{
+	const FWheelHand& Hand = Hands[bLeft ? 0 : 1];
+	const double Off = FMath::Sin(UE_DOUBLE_PI * Hand.Moved);
+	const double Angle = SteerAngle * WheelRatio - Hand.Spoke * SpokeStep + Hand.From * (1.0 - FMath::SmoothStep(0.0, 1.0, static_cast<double>(Hand.Moved)));
+	FRaftHandle Handle;
+	Handle.bHeld = true;
+	Handle.Open = Off;
+	Handle.Place = TurnAround(WheelLocation, FRotator(0.0, 0.0, Angle).Quaternion()) * FTransform(FVector(-RegripLift * Off, 0.0, 0.0)) * GetActorTransform();
+	return Handle;
+}
+
 void ARaftRudder::SetSteerAngle(float NewAngle)
 {
 	const float OldAngle = SteerAngle;
@@ -254,6 +339,20 @@ ARaftBrake::ARaftBrake()
 {
 	Base = AddPart(TEXT("SM_Brake_Base"), FVector::ZeroVector, true);
 	Lever = AddPart(TEXT("SM_Brake_Lever"), LeverLocation, false);
+
+	// Tablasının altından, tepsi gibi.
+	Grip.Hold = LoadMotion(TEXT("Brake_Hold"));
+	Grip.InHand = FTransform(FQuat(-0.22421, -0.39896, -0.59186, 0.66352), FVector(-8.450, 16.929, -16.399));
+	Grip.Ground = LoadLift(TEXT("Brake_PickUp"), 0.53f, TEXT("Brake_PutDown"), 0.977f, FVector(0.0, 7.6, -5.7));
+	Grip.Socket = Grip.Ground;
+
+	// Kolun iki yanından da çekilir; karşı yanda çekmek itmeye döner.
+	Grip.Use = LoadLift(TEXT("Brake_Pull"), 0.42f, TEXT("Brake_Push"), 0.42f, FVector(0.0, 0.0, 70.0), {0.f, 180.f});
+}
+
+void ARaftBrake::Interact(ARaftCharacter& Player)
+{
+	Player.PullLever(*this);
 }
 
 void ARaftBrake::BeginPlay()
@@ -301,6 +400,12 @@ ARaftBattery::ARaftBattery()
 {
 	Cradle = AddPart(TEXT("SM_Battery_Cradle"), FVector::ZeroVector, true);
 	Pack = AddPart(TEXT("SM_Battery_Pack"), PackLocation, true);
+
+	// Sağ el üst kulpta, sol el gövdenin altında.
+	Grip.Hold = LoadMotion(TEXT("Battery_Hold"));
+	Grip.InHand = FTransform(FQuat(0.41439, -0.73377, 0.47997, 0.24390), FVector(-9.731, 76.555, 30.965));
+	Grip.Ground = LoadLift(TEXT("Battery_PickUp"), 0.42f, TEXT("Battery_PutDown"), 0.933f, FVector(0.0, 0.0, 45.0), {0.f, 180.f});
+	Grip.Socket = Grip.Ground;
 
 	Light = CreateDefaultSubobject<UPointLightComponent>(TEXT("Light"));
 	Light->SetupAttachment(ModuleRoot);
