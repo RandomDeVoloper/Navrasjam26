@@ -12,7 +12,7 @@
 namespace
 {
 	// Parlama rengi: açık pirinç. M_GuideGlow'un "Color" parametresi.
-	const FLinearColor GuideColor(0.88f, 0.68f, 0.28f);
+	const FLinearColor GlowColor(0.88f, 0.68f, 0.28f);
 
 	// Yuvanın silüetinin en güçlü olduğu yakınlık ve sönükleştiği uzaklık (cm).
 	constexpr double NearDistance = 400.0;
@@ -136,12 +136,12 @@ void ARaftGuide::SetTargets(ARaftModule* GlowModule, const ARaftModule* GhostSou
 	if (!GlowMaterial)
 	{
 		GlowMaterial = UMaterialInstanceDynamic::Create(BaseMaterial, this);
-		GlowMaterial->SetVectorParameterValue(TEXT("Color"), GuideColor);
+		GlowMaterial->SetVectorParameterValue(TEXT("Color"), GlowColor);
 		GlowMaterial->SetScalarParameterValue(TEXT("Base"), 0.f);
 		GlowMaterial->SetScalarParameterValue(TEXT("Rim"), 1.6f);
 		GlowMaterial->SetScalarParameterValue(TEXT("RimPower"), 2.2f);
 		GhostMaterial = UMaterialInstanceDynamic::Create(BaseMaterial, this);
-		GhostMaterial->SetVectorParameterValue(TEXT("Color"), GuideColor);
+		GhostMaterial->SetVectorParameterValue(TEXT("Color"), GlowColor);
 		GhostMaterial->SetScalarParameterValue(TEXT("Base"), 0.16f);
 		GhostMaterial->SetScalarParameterValue(TEXT("Rim"), 0.9f);
 		GhostMaterial->SetScalarParameterValue(TEXT("RimPower"), 2.5f);

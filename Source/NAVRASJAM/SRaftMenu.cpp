@@ -370,10 +370,10 @@ float SRaftMenu::GetRowY(int32 Index) const
 
 int32 SRaftMenu::FindRow(const FGeometry& Geometry, const FVector2D& Screen) const
 {
-	const FVector2f Place = ToDesign(Geometry, Screen);
+	const FVector2f Spot = ToDesign(Geometry, Screen);
 	for (int32 Index = 0; Index < Items.Num(); ++Index)
 	{
-		if (Place.X > Margin - 40.f && Place.X < Margin + RowWidth && FMath::Abs(Place.Y - GetRowY(Index)) < RowStep * 0.5f)
+		if (Spot.X > Margin - 40.f && Spot.X < Margin + RowWidth && FMath::Abs(Spot.Y - GetRowY(Index)) < RowStep * 0.5f)
 		{
 			return Index;
 		}
@@ -493,9 +493,9 @@ void SRaftMenu::PaintTitle(FRaftPainter& Pen) const
 
 	// Köpük: başta yalnız yüzen harfleri sarar.
 	constexpr int32 FoamFrames = 8;
-	const float FoamWidth = (X - DriftStart) + Height * 0.75f;
+	const float FoamLength = (X - DriftStart) + Height * 0.75f;
 	Pen.Frame(ERaftIcon::Foam, FIntPoint(1, FoamFrames), int32(Time * 10.f) % FoamFrames, FVector2f((DriftStart + X - Gap) * 0.5f + Away, Water + Height * 0.05f),
-		FVector2f(FoamWidth, Height * 0.34f), RaftColor::Bone);
+		FVector2f(FoamLength, Height * 0.34f), RaftColor::Bone);
 
 	// Batan harflerin sıçraması.
 	Pen.Alpha = Kept;

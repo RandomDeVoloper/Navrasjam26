@@ -53,7 +53,7 @@ float FRaftPainter::Measure(const FString& String, float Height, ERaftFont Font)
 	return FSlateApplication::Get().GetRenderer()->GetFontMeasureService()->Measure(String, MakeFont(Height, Font)).X / Unit;
 }
 
-void FRaftPainter::Text(const FString& String, const FVector2f& Place, float Height, const FLinearColor& Color, ERaftFont Font, ERaftAlign Align, float Angle, float Shadow)
+void FRaftPainter::Text(const FString& String, const FVector2f& Spot, float Height, const FLinearColor& Color, ERaftFont Font, ERaftAlign Align, float Angle, float Shadow)
 {
 	if (String.IsEmpty() || Alpha * Color.A <= 0.004f)
 	{
@@ -62,7 +62,7 @@ void FRaftPainter::Text(const FString& String, const FVector2f& Place, float Hei
 	const FSlateFontInfo Info = MakeFont(Height, Font);
 	const FVector2f TextSize = FVector2f(FSlateApplication::Get().GetRenderer()->GetFontMeasureService()->Measure(String, Info)) / Unit;
 	const float Shift = Align == ERaftAlign::Left ? 0.5f : Align == ERaftAlign::Center ? 0.f : -0.5f;
-	const FVector2f Center = Place + FVector2f(TextSize.X * Shift, 0.f);
+	const FVector2f Center = Spot + FVector2f(TextSize.X * Shift, 0.f);
 	if (Shadow > 0.f)
 	{
 		const FVector2f Drop(0.f, FMath::Clamp(Height * 0.05f, 1.f, 5.f));
@@ -147,9 +147,9 @@ void FRaftPainter::Rope(const TArray<FVector2f>& Points, const FLinearColor& Col
 		const FVector2f Side(-Way.Y, Way.X);
 		for (; Left < Length; Left += Step)
 		{
-			const FVector2f Place = Points[Index - 1] + Way * Left;
+			const FVector2f Spot = Points[Index - 1] + Way * Left;
 			const FVector2f Slant = (Way * 0.45f + Side * 0.5f) * Thickness * 0.9f;
-			Line(Place - Slant, Place + Slant, RaftColor::Deep.CopyWithNewOpacity(0.5f * Color.A), Thickness * 0.24f);
+			Line(Spot - Slant, Spot + Slant, RaftColor::Deep.CopyWithNewOpacity(0.5f * Color.A), Thickness * 0.24f);
 		}
 		Left -= Length;
 	}

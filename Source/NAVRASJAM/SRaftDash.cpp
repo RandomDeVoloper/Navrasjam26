@@ -416,11 +416,11 @@ void SRaftDash::PaintObjective(FRaftPainter& Pen) const
 	}
 
 	const FLinearColor Color = FMath::Lerp(RaftColor::Bone, RaftColor::Amber, Fresh * 0.85f);
-	FVector2f Place(Pen.Size.X * 0.5f, 62.f - 14.f * (1.f - Appear));
+	FVector2f Spot(Pen.Size.X * 0.5f, 62.f - 14.f * (1.f - Appear));
 	for (const FString& Row : Rows)
 	{
-		Pen.Text(Row, Place, Height, Color, ERaftFont::Text, ERaftAlign::Center, 0.f, 0.9f);
-		Place.Y += Height * 1.18f;
+		Pen.Text(Row, Spot, Height, Color, ERaftFont::Text, ERaftAlign::Center, 0.f, 0.9f);
+		Spot.Y += Height * 1.18f;
 	}
 
 	// Altındaki su çizgisi: yeni hedefte dalgalanır, sonra durulur.
@@ -428,7 +428,7 @@ void SRaftDash::PaintObjective(FRaftPainter& Pen) const
 	const float Width = 70.f + 70.f * Fresh;
 	for (float X = -Width; X <= Width; X += 6.f)
 	{
-		Points.Emplace(Place.X + X, Place.Y + (1.5f + 5.f * Fresh) * FMath::Sin(X * 0.09f - Time * 2.6f) * FMath::Cos(X / Width * UE_HALF_PI));
+		Points.Emplace(Spot.X + X, Spot.Y + (1.5f + 5.f * Fresh) * FMath::Sin(X * 0.09f - Time * 2.6f) * FMath::Cos(X / Width * UE_HALF_PI));
 	}
 	Pen.Lines(Points, RaftColor::Deep.CopyWithNewOpacity(0.45f), 6.f);
 	Pen.Lines(MoveTemp(Points), RaftColor::Current, 2.5f);
@@ -464,10 +464,10 @@ void SRaftDash::PaintPrompt(FRaftPainter& Pen) const
 	{
 		Total += Pen.Key(Key.Key, Key.Value, FVector2f::ZeroVector, Height, RaftColor::Bone, /*bDraw=*/false);
 	}
-	FVector2f Place(Middle - Total * 0.5f, Pen.Size.Y - 66.f);
+	FVector2f Spot(Middle - Total * 0.5f, Pen.Size.Y - 66.f);
 	for (const TPair<FString, FString>& Key : Keys)
 	{
-		Place.X += Pen.Key(Key.Key, Key.Value, Place, Height, RaftColor::Bone) + Gap;
+		Spot.X += Pen.Key(Key.Key, Key.Value, Spot, Height, RaftColor::Bone) + Gap;
 	}
 
 	// Uyarılar kumanda göstergesinin üstünde durur. Çekili fren unutulunca motor bozulmuş gibi gelir, o yüzden hep yazılır.

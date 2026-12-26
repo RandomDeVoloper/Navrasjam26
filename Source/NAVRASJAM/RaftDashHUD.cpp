@@ -47,8 +47,8 @@ namespace
 	constexpr float DashDelay = 1.7f;
 
 	// Salı tutan yay (1/sn) ve en büyük ivmesi (cm/sn²).
-	constexpr double HoldSpring = 0.4;
-	constexpr double HoldStrength = 150.0;
+	constexpr double BerthSpring = 0.4;
+	constexpr double BerthStrength = 150.0;
 	constexpr double GripStrength = 400.0;
 }
 
@@ -206,11 +206,11 @@ void ARaftDashHUD::HoldRaft() const
 		return;
 	}
 	UStaticMeshComponent* Body = Raft->GetBody();
-	const FVector Pull = (Berth - Raft->GetDeckLocation()) * HoldSpring - Body->GetPhysicsLinearVelocity();
-	Body->AddForce(FVector(Pull.X, Pull.Y, 0.0).GetClampedToMaxSize(bGrip ? GripStrength : HoldStrength), NAME_None, /*bAccelChange=*/true);
+	const FVector Pull = (Berth - Raft->GetDeckLocation()) * BerthSpring - Body->GetPhysicsLinearVelocity();
+	Body->AddForce(FVector(Pull.X, Pull.Y, 0.0).GetClampedToMaxSize(bGrip ? GripStrength : BerthStrength), NAME_None, /*bAccelChange=*/true);
 
 	const double YawError = FMath::DegreesToRadians(FRotator::NormalizeAxis(BerthYaw - Body->GetComponentRotation().Yaw));
-	Body->AddTorqueInRadians(FVector(0.0, 0.0, YawError * HoldSpring - Body->GetPhysicsAngularVelocityInRadians().Z), NAME_None, /*bAccelChange=*/true);
+	Body->AddTorqueInRadians(FVector(0.0, 0.0, YawError * BerthSpring - Body->GetPhysicsAngularVelocityInRadians().Z), NAME_None, /*bAccelChange=*/true);
 }
 
 void ARaftDashHUD::UpdateGuide()
