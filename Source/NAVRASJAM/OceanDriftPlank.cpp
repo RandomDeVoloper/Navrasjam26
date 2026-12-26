@@ -2,6 +2,7 @@
 
 #include "Camera/CameraComponent.h"
 #include "Components/StaticMeshComponent.h"
+#include "CurrentZone.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/Texture2D.h"
 #include "Engine/World.h"
@@ -10,6 +11,7 @@
 #include "GameFramework/SpringArmComponent.h"
 #include "GerstnerWaterWaves.h"
 #include "Materials/MaterialInstanceDynamic.h"
+#include "OceanWater.h"
 #include "RaftModules.h"
 #include "TimerManager.h"
 #include "UObject/ConstructorHelpers.h"
@@ -92,6 +94,11 @@ void AOceanDriftPlank::BeginPlay()
 		break;
 	}
 
+	for (TActorIterator<ACurrentZone> It(GetWorld()); It; ++It)
+	{
+		CurrentZones.Add(*It);
+	}
+
 	if (!Ocean.IsValid())
 	{
 		UE_LOG(LogTemp, Warning, TEXT("%s: haritada WaterBodyOcean yok, tahta yüzemez."), *GetName());
@@ -138,7 +145,63 @@ float AOceanDriftPlank::ResolveDriftYaw() const
 
 FVector AOceanDriftPlank::GetDriftVelocity() const
 {
-	return FRotator(0.f, ResolveDriftYaw(), 0.f).Vector() * DriftSpeed;
+	return GetCurrentAt(PlankMesh->Bounds.Origin);
+}
+
+FVector AOceanDriftPlank::GetCurrentAt(const FVector& Location) const
+{
+	FVector Flow = FVector::ZeroVector;
+	double Total = 0.0;
+	for (const TWeakObjectPtr<ACurrentZone>& Zone : CurrentZones)
+	{
+		const double Weight = Zone.IsValid() ? Zone->GetWeight(Location) : 0.0;
+		if (Weight > 0.0)
+		{
+			Flow += Zone->GetFlow(Location) * Weight;
+			Total += Weight;
+		}
+	}
+	if (Total >= 1.0)
+	{
+		return Flow / Total;
+	}
+	return Flow + FRotator(0.f, ResolveDriftYaw(), 0.f).Vector() * DriftSpeed * (1.0 - Total);
+}
+
+ARaftSocket* AOceanDriftPlank::FindFreeSocket(const ARaftModule& Module) const
+{
+	TArray<AActor*> Attached;
+	GetAttachedActors(Attached);
+	for (AActor* Actor : Attached)
+	{
+		ARaftSocket* Socket = Cast<ARaftSocket>(Actor);
+		if (Socket && !Socket->GetModule() && Socket->Accepts(&Module))
+		{
+			return Socket;
+		}
+	}
+	return nullptr;
+}
+
+void AOceanDriftPlank::PlaceOnWater(const FVector& Location, float Yaw)
+{
+	FVector Target = Location;
+	if (Ocean.IsValid())
+	{
+		// Yüzerken batan kısım yoğunluk oranı kadardır.
+		const double Draft = PlankSize.Z * (0.5 - WoodDensity / SeaWaterDensity);
+		Target.Z = OceanWater::GetHeight(*Ocean->GetWaterBodyComponent(), Location).Get(Location.Z - Draft) + Draft;
+	}
+	PlankMesh->SetWorldLocationAndRotation(Target, FRotator(0.f, Yaw, 0.f), false, nullptr, ETeleportType::ResetPhysics);
+	PlankMesh->SetPhysicsLinearVelocity(FVector::ZeroVector);
+	PlankMesh->SetPhysicsAngularVelocityInRadians(FVector::ZeroVector);
+	bHasLastWaterZ = false;
+}
+
+bool AOceanDriftPlank::IsOnDeck(const FVector& Location) const
+{
+	const FVector Local = PlankMesh->GetComponentQuat().UnrotateVector(Location - PlankMesh->Bounds.Origin);
+	return FMath::Abs(Local.X) < PlankSize.X * 0.5 && FMath::Abs(Local.Y) < PlankSize.Y * 0.5 && Local.Z > 0.0 && Local.Z < 400.0;
 }
 
 float AOceanDriftPlank::GetSpeedThroughWater() const
@@ -191,8 +254,6 @@ void AOceanDriftPlank::Tick(float DeltaSeconds)
 	const double PointVolume = PlankSize.X * PlankSize.Y * PlankSize.Z / NumSamples;
 	const double PointMass = PlankMesh->GetMass() / NumSamples;
 	const double PointBuoyancy = SeaWaterDensity * KgPerM3ToKgPerCm3 * PointVolume * Gravity;
-	const FVector DriftVelocity = GetDriftVelocity();
-
 	const FVector Center = PlankMesh->Bounds.Origin;
 	const FQuat Rotation = PlankMesh->GetComponentQuat();
 
@@ -235,7 +296,8 @@ void AOceanDriftPlank::Tick(float DeltaSeconds)
 		FVector Force = Slope * PointBuoyancy * Submerged;
 
 		// Sürtünme: noktanın hızını suyun hızına yaklaştırır.
-		const FVector WaterVelocity(DriftVelocity.X, DriftVelocity.Y, WaterVerticalSpeed);
+		const FVector Current = GetCurrentAt(Point);
+		const FVector WaterVelocity(Current.X, Current.Y, WaterVerticalSpeed);
 		const FVector RelativeVelocity = WaterVelocity - PlankMesh->GetPhysicsLinearVelocityAtPoint(Point);
 		Force += RelativeVelocity * FVector(HorizontalDrag, HorizontalDrag, VerticalDrag) * PointMass * Submerged;
 

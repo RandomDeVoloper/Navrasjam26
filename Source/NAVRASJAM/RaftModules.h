@@ -46,6 +46,16 @@ public:
 	/** Salın kıçından sarkar, bu yüzden yalnızca kendisi için ayrılmış yuvaya takılır. */
 	virtual bool NeedsOwnSocket() const { return false; }
 
+	/** Sökülünce kaybolan yetenek ("yön kontrolü"). Modülü vermeden önce oyuncuya gösterilir. */
+	virtual FString GetAbilityName() const { return FString(); }
+
+	/** Verildiği mekanizmayı çalıştırırken görünen hareketi. Alpha 0..1. */
+	virtual void Operate(float Alpha) {}
+
+	/** Bir mekanizmaya verildi mi? Verilen modülü oyuncu geri sökemez. */
+	UFUNCTION(BlueprintPure, Category = "Modül")
+	bool IsGiven() const;
+
 	/** Bir yuvaya takılı mı? */
 	UFUNCTION(BlueprintPure, Category = "Modül")
 	bool IsInstalled() const;
@@ -85,12 +95,13 @@ public:
 	virtual void DriveRaft(AOceanDriftPlank& Raft, float DeltaSeconds) override;
 	virtual void OnRemoved() override;
 	virtual FString GetModuleName() const override { return TEXT("Motor"); }
+	virtual FString GetAbilityName() const override { return TEXT("itki"); }
 	virtual FString GetPrompt() const override { return TEXT("Gaz kolunu tut"); }
 	virtual void Interact(ARaftCharacter& Player) override;
 	virtual FVector GetOperatorSpot() const override;
 	virtual bool NeedsOwnSocket() const override { return true; }
 
-	/** Gaz, 0..1. Yalnızca ileri iter. */
+	/** Gaz: -1 tam geri, 1 tam ileri. */
 	UFUNCTION(BlueprintCallable, Category = "Modül")
 	void SetThrottle(float NewThrottle);
 
@@ -113,7 +124,7 @@ protected:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Modül")
 	TObjectPtr<UStaticMeshComponent> Propeller;
 
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Modül", meta = (ClampMin = "0", ClampMax = "1"))
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Modül", meta = (ClampMin = "-1", ClampMax = "1"))
 	float Throttle = 0.f;
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Modül", meta = (ClampMin = "-35", ClampMax = "35"))
@@ -125,14 +136,18 @@ protected:
 
 	/** Tam gazda salın suda ulaştığı hız (cm/sn). */
 	UPROPERTY(EditAnywhere, Category = "Modül", meta = (ClampMin = "0"))
-	float MaxSpeed = 400.f;
+	float MaxSpeed = 900.f;
+
+	/** Geri giderken motorun gücü, ileri gücünün oranı. */
+	UPROPERTY(EditAnywhere, Category = "Modül", meta = (ClampMin = "0", ClampMax = "1"))
+	float ReversePower = 0.6f;
 
 	/** Pervanenin durağandan tam hıza çıkma süresi (sn). */
 	UPROPERTY(EditAnywhere, Category = "Modül", meta = (ClampMin = "0.01"))
 	float SpinUpTime = 1.2f;
 
 private:
-	/** Pervanenin gerçek dönüşü, 0..1. Gazı geriden izler. */
+	/** Pervanenin gerçek dönüşü, -1..1. Gazı geriden izler. */
 	float Spin = 0.f;
 };
 
@@ -148,6 +163,8 @@ public:
 	virtual void DriveRaft(AOceanDriftPlank& Raft, float DeltaSeconds) override;
 	virtual void OnRemoved() override { SetSteerAngle(0.f); }
 	virtual FString GetModuleName() const override { return TEXT("Dümen"); }
+	virtual FString GetAbilityName() const override { return TEXT("yön kontrolü"); }
+	virtual void Operate(float Alpha) override { SetSteerAngle(Alpha * MaxSteerAngle); }
 	virtual FString GetPrompt() const override { return TEXT("Dümene geç"); }
 	virtual void Interact(ARaftCharacter& Player) override;
 	virtual FVector GetOperatorSpot() const override;
@@ -202,6 +219,7 @@ public:
 	virtual void DriveRaft(AOceanDriftPlank& Raft, float DeltaSeconds) override;
 	virtual void OnRemoved() override { SetBrake(0.f); }
 	virtual FString GetModuleName() const override { return TEXT("Fren"); }
+	virtual FString GetAbilityName() const override { return TEXT("yavaşlama kontrolü"); }
 	virtual FString GetPrompt() const override;
 	virtual void Interact(ARaftCharacter& Player) override { Toggle(); }
 
@@ -258,6 +276,7 @@ public:
 	virtual void DriveRaft(AOceanDriftPlank& Raft, float DeltaSeconds) override;
 	virtual void OnRemoved() override;
 	virtual FString GetModuleName() const override { return TEXT("Batarya"); }
+	virtual FString GetAbilityName() const override { return TEXT("ışık ve akıntı göstergesi"); }
 
 	/** Doluluk 0..1. Göstergenin 8 ışığı buna göre yanar, azaldıkça yeşilden kırmızıya döner. */
 	UFUNCTION(BlueprintCallable, Category = "Modül")
@@ -313,6 +332,10 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Yuva")
 	bool InstallModule(ARaftModule* Module);
 
+	/** Takılan modülü oyuncu geri alamaz mı? */
+	UFUNCTION(BlueprintPure, Category = "Yuva")
+	bool LocksModule() const { return bLocksModule; }
+
 	/** Modülü yuvadan ayırır ve döndürür; modül olduğu yerde kalır. */
 	UFUNCTION(BlueprintCallable, Category = "Yuva")
 	ARaftModule* RemoveModule();
@@ -330,6 +353,10 @@ protected:
 	/** Yalnızca bu tür modül takılır. Boşsa kıçtan sarkmayan her modül olur. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Yuva")
 	TSubclassOf<ARaftModule> AcceptedModule;
+
+	/** Açıksa oyuncu buraya taktığı modülü geri alamaz; bölüm bitince kapı onu sala geri verir. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Yuva")
+	bool bLocksModule = false;
 
 	/** Kıskaçların açılıp kapanma süresi (sn). */
 	UPROPERTY(EditAnywhere, Category = "Yuva", meta = (ClampMin = "0.01"))

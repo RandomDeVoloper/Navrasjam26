@@ -53,6 +53,18 @@ public:
 	/** Şu an basılabilecek tuşlar, ekranda gösterilir. */
 	FString GetPrompt() const;
 
+	/** Kayıp uyarısı ya da kısa bildirim; yoksa boş. */
+	FString GetWarning() const;
+
+	/** Modülü eline alır. */
+	void PickUp(ARaftModule& Module);
+
+	/** Kumandayı ve elindekini bırakır. Modülü bir yere koymaz, bunu çağıran yapar. */
+	void ReleaseCarried();
+
+	/** Karakteri güvertenin ortasına koyar. */
+	void PlaceOnRaft();
+
 	const AOceanDriftPlank* GetRaft() const { return Raft.Get(); }
 
 protected:
@@ -88,13 +100,17 @@ protected:
 	UPROPERTY(EditAnywhere, Category = "Sal", meta = (ClampMin = "50"))
 	float FallResetDepth = 300.f;
 
+	/** Sal karaktersiz bu kadar uzaklaşırsa karakter sala geri konur (cm). */
+	UPROPERTY(EditAnywhere, Category = "Sal", meta = (ClampMin = "500"))
+	float StrandDistance = 2500.f;
+
 	/** Modüle bu uzaklıktan erişilir (cm). */
 	UPROPERTY(EditAnywhere, Category = "Sal", meta = (ClampMin = "50"))
 	float InteractReach = 170.f;
 
-	/** Gaz kolunun boştan tama çıkma süresi (sn). */
+	/** Gaz kolunun boştan tam ileriye çıkma süresi (sn). */
 	UPROPERTY(EditAnywhere, Category = "Sal", meta = (ClampMin = "0.1"))
-	float ThrottleTime = 2.f;
+	float ThrottleTime = 1.5f;
 
 	/** Dümenin dönme hızı (derece/sn). */
 	UPROPERTY(EditAnywhere, Category = "Sal", meta = (ClampMin = "1"))
@@ -112,6 +128,14 @@ protected:
 	/** Kumandadayken freni uzaktan çeker ve bırakır. */
 	UPROPERTY(EditAnywhere, Category = "Input")
 	FKey BrakeKey = EKeys::LeftShift;
+
+	/** Basılı tutulunca son kayıt noktasına döner. */
+	UPROPERTY(EditAnywhere, Category = "Input")
+	FKey RestartKey = EKeys::T;
+
+	/** Kayıt noktasına dönmek için tuşun basılı tutulacağı süre (sn). */
+	UPROPERTY(EditAnywhere, Category = "Input", meta = (ClampMin = "0"))
+	float RestartHoldTime = 0.7f;
 
 	UPROPERTY(EditAnywhere, Category = "Input")
 	TArray<TObjectPtr<UInputMappingContext>> MappingContexts;
@@ -134,19 +158,20 @@ private:
 
 	void ApplyMovementMode();
 	void UpdateView(float DeltaSeconds);
-	void PlaceOnRaft();
 
 	void Interact();
 	void InstallModule();
 
 	/** Elindeki modülü yere bırakır; eli boşsa en yakındakini söker ya da yerden alır. */
 	void RemoveModule();
-	void PickUp(ARaftModule& Module);
 
 	/** Elindeki modülün altındaki zemin. Bırakacak yer yoksa false döner. */
 	bool FindDropSpot(FHitResult& Ground) const;
 	void ToggleBrake();
 	void DriveRaft(float DeltaSeconds);
+
+	/** Kaybedilmiş modülün tuşuna basılınca kısa bilgi verir; tuş basılı tutulunca tekrarlamaz. */
+	void Notify(const FString& Text);
 
 	/** Erişilebilen en yakın yuva, yoksa null. */
 	ARaftSocket* FindSocketInReach() const;
@@ -159,8 +184,20 @@ private:
 
 	TWeakObjectPtr<ARaftModule> Carried;
 
+	/** Modülü vermek için ikinci kez basılması beklenen yuva. */
+	TWeakObjectPtr<ARaftSocket> PendingGive;
+
+	FString Notice;
+	double LastNotifyTime = -100.0;
+	double NoticeTime = -100.0;
+
 	/** Kumandadayken bu karedeki hareket tuşları: X dümen, Y gaz. */
 	FVector2D ControlInput = FVector2D::ZeroVector;
+
+	/** Gaz kolu boşta takıldı: ters yöne geçmek için tuş bırakılıp yeniden basılır. */
+	bool bThrottleInNeutral = false;
+
+	float RestartHeld = 0.f;
 
 	TWeakObjectPtr<AOceanDriftPlank> Raft;
 

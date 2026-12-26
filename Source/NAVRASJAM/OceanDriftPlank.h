@@ -5,7 +5,9 @@
 #include "GameFramework/Actor.h"
 #include "OceanDriftPlank.generated.h"
 
+class ACurrentZone;
 class ARaftModule;
+class ARaftSocket;
 class AWaterBodyOcean;
 class UCameraComponent;
 class USpringArmComponent;
@@ -40,9 +42,21 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Sürüş")
 	float GetSpeedThroughWater() const;
 
-	/** Akıntının dünya hızı (cm/sn). */
+	/** Salın ortasındaki akıntının dünya hızı (cm/sn). */
 	UFUNCTION(BlueprintPure, Category = "Sürüş")
 	FVector GetDriftVelocity() const;
+
+	/** Bu noktadaki akıntının dünya hızı (cm/sn): akıntı bölgeleri, dışında okyanusun kendi akıntısı. */
+	FVector GetCurrentAt(const FVector& Location) const;
+
+	/** Salda bu modülün takılabileceği boş yuva, yoksa null. */
+	ARaftSocket* FindFreeSocket(const ARaftModule& Module) const;
+
+	/** Salı durgun hâlde bu noktadaki suyun üstüne koyar. */
+	void PlaceOnWater(const FVector& Location, float Yaw);
+
+	/** Bu nokta güvertenin üstünde mi? Zıplayan oyuncu da sayılır. */
+	bool IsOnDeck(const FVector& Location) const;
 
 	/** Suyun yatay hızı ne kadar çabuk söndürdüğü (1/sn). Tahtanın batan kısmı kadar etkilidir. */
 	float GetDragRate() const;
@@ -99,7 +113,7 @@ protected:
 
 	/** Suyun tahtayı yatayda ne kadar sıkı tuttuğu (1/sn). */
 	UPROPERTY(EditAnywhere, Category = "Drift", meta = (ClampMin = "0"))
-	float HorizontalDrag = 0.6f;
+	float HorizontalDrag = 1.f;
 
 	/** Dikey sönüm (1/sn). Düşükse tahta zıplar, yüksekse suya yapışır. */
 	UPROPERTY(EditAnywhere, Category = "Drift", meta = (ClampMin = "0"))
@@ -147,6 +161,7 @@ private:
 	void UpdateWetMap(const UWaterBodyComponent& Water, float DeltaSeconds);
 
 	TWeakObjectPtr<AWaterBodyOcean> Ocean;
+	TArray<TWeakObjectPtr<ACurrentZone>> CurrentZones;
 
 	/** Su yüzeyinin dikey hızını bulmak için bir önceki karedeki yükseklikler. */
 	TStaticArray<double, NumSamples> LastWaterZ;

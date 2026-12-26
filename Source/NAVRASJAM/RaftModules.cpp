@@ -89,6 +89,12 @@ bool ARaftModule::IsInstalled() const
 	return Cast<ARaftSocket>(GetAttachParentActor()) != nullptr;
 }
 
+bool ARaftModule::IsGiven() const
+{
+	const ARaftSocket* Socket = Cast<ARaftSocket>(GetAttachParentActor());
+	return Socket && Socket->LocksModule();
+}
+
 FVector ARaftModule::GetReachPoint() const
 {
 	return IsInstalled() ? GetActorLocation()
@@ -132,13 +138,14 @@ void ARaftMotor::DriveRaft(AOceanDriftPlank& Raft, float DeltaSeconds)
 
 	// İtme, suyun direnciyle MaxSpeed'de dengelenecek kadardır.
 	UStaticMeshComponent* RaftBody = Raft.GetBody();
-	const double Force = Spin * MaxSpeed * Raft.GetDragRate() * RaftBody->GetMass();
+	const double Power = Spin < 0.f ? Spin * ReversePower : Spin;
+	const double Force = Power * MaxSpeed * Raft.GetDragRate() * RaftBody->GetMass();
 	RaftBody->AddForceAtLocation(Propeller->GetForwardVector().GetSafeNormal2D() * Force, Propeller->GetComponentLocation());
 }
 
 void ARaftMotor::SetThrottle(float NewThrottle)
 {
-	Throttle = FMath::Clamp(NewThrottle, 0.f, 1.f);
+	Throttle = FMath::Clamp(NewThrottle, -1.f, 1.f);
 }
 
 void ARaftMotor::OnRemoved()
