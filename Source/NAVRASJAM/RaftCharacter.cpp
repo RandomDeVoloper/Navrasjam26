@@ -324,52 +324,109 @@ ARaftModule* ARaftCharacter::FindModuleInReach() const
 		[](const ARaftModule& Module) { return Module.GetReachPoint(); });
 }
 
-FString ARaftCharacter::GetPrompt() const
+FRaftPromptInfo ARaftCharacter::GetPromptInfo() const
 {
-	const auto Key = [](const FKey& InKey, const FString& Action)
+	FRaftPromptInfo Info;
+	const auto Add = [&Info](const FKey& InKey, const FString& Action)
 	{
-		return InKey.GetDisplayName().ToString() + TEXT("  ") + Action + TEXT("      ");
+		Info.Entries.Add({ InKey.GetDisplayName().ToString(), Action });
 	};
 
 	if (IsAtControls())
 	{
-		FString Prompt = Controls->IsA<ARaftRudder>() ? TEXT("A/D  Dümen      ") : TEXT("");
-		if (Raft->FindModule<ARaftMotor>())
+		if (Controls->IsA<ARaftRudder>())
 		{
-			Prompt += TEXT("W/S  İleri / geri      ");
+			Info.Entries.Add({ TEXT("A/D"), TEXT("Dümen") });
 		}
-		if (const ARaftBrake* Brake = Raft->FindModule<ARaftBrake>())
+		if (Raft.IsValid() && Raft->FindModule<ARaftMotor>())
 		{
-			Prompt += Key(BrakeKey, Brake->GetPrompt());
+			Info.Entries.Add({ TEXT("W/S"), TEXT("İleri / geri") });
 		}
-		return (Prompt + Key(InteractKey, TEXT("Bırak"))).TrimEnd();
+		if (const ARaftBrake* Brake = Raft.IsValid() ? Raft->FindModule<ARaftBrake>() : nullptr)
+		{
+			Add(BrakeKey, Brake->GetPrompt());
+		}
+		Add(InteractKey, TEXT("Bırak"));
+		return Info;
 	}
 
 	if (Carried.IsValid())
 	{
 		const FString Name = Carried->GetModuleName();
-		FString Prompt;
 		const ARaftSocket* Socket = FindSocketInReach();
-		if (Socket && !Socket->GetModule())
+		if (Socket && Socket->GetModule())
 		{
-			const FString Action = !Socket->LocksModule() ? Name + TEXT(" tak") : PendingGive == Socket ? TEXT("Onayla") : Name + TEXT(" ver");
-			Prompt = Socket->Accepts(Carried.Get()) ? Key(InstallKey, Action) : Name + TEXT(" bu yuvaya uymaz      ");
+			Info.Result = TEXT("Bu yuva dolu.");
+			Info.bWarning = true;
 		}
+		else if (Socket && !Socket->Accepts(Carried.Get()))
+		{
+			// Yuva belirli bir tür istiyorsa gerçek gereksinimi söyle.
+			const UClass* Wanted = Socket->GetAcceptedModule().Get();
+			const FString WantedName = Wanted ? GetDefault<ARaftModule>(Wanted)->GetModuleName() : FString();
+			Info.Result = WantedName.IsEmpty() ? Name + TEXT(" bu yuvaya uymaz.") : FString::Printf(TEXT("Bu yuva %s istiyor."), *WantedName);
+			Info.bWarning = true;
+		}
+		else if (Socket)
+		{
+			Add(InstallKey, !Socket->LocksModule() ? Name + TEXT(" tak") : PendingGive == Socket ? TEXT("Onayla") : Name + TEXT(" ver"));
+			if (Socket->LocksModule())
+			{
+				const FString Ability = Carried->GetAbilityName();
+				Info.Result = Ability.IsEmpty()
+					? FString(TEXT("Bölüm bitene kadar kapıda kalır, sonra sala geri döner."))
+					: FString::Printf(TEXT("Verirsen salın %s bölüm bitene kadar devre dışı kalır; sonra geri döner."), *Ability);
+				Info.bWarning = PendingGive == Socket;
+			}
+		}
+
 		FHitResult Ground;
-		return (Prompt + (FindDropSpot(Ground) ? Key(RemoveKey, Name + TEXT(" bırak")) : FString())).TrimEnd();
+		if (FindDropSpot(Ground))
+		{
+			Add(RemoveKey, Name + TEXT(" bırak"));
+		}
+		else if (Info.Entries.IsEmpty() && Info.Result.IsEmpty())
+		{
+			Info.Result = TEXT("Burada bırakılamaz.");
+		}
+		return Info;
 	}
 
 	const ARaftModule* Module = FindModuleInReach();
 	if (!Module)
 	{
-		return FString();
+		return Info;
 	}
 	if (!Module->IsInstalled())
 	{
-		return Key(RemoveKey, Module->GetModuleName() + TEXT(" al")).TrimEnd();
+		Add(RemoveKey, Module->GetModuleName() + TEXT(" al"));
+		return Info;
 	}
 	const FString Use = Module->GetPrompt();
-	return ((Use.IsEmpty() ? FString() : Key(InteractKey, Use)) + Key(RemoveKey, Module->GetModuleName() + TEXT(" sök"))).TrimEnd();
+	if (!Use.IsEmpty())
+	{
+		Add(InteractKey, Use);
+	}
+	Add(RemoveKey, Module->GetModuleName() + TEXT(" sök"));
+
+	// Söküm kuralı CONTROLS.md'deki tabloyla aynı: modül yalnızca yuvasına takılıyken çalışır.
+	const FString Ability = Module->GetAbilityName();
+	if (!Ability.IsEmpty())
+	{
+		Info.Result = FString::Printf(TEXT("Söktüğünde salın %s devre dışı kalır."), *Ability);
+	}
+	return Info;
+}
+
+FString ARaftCharacter::GetPrompt() const
+{
+	const FRaftPromptInfo Info = GetPromptInfo();
+	FString Prompt;
+	for (const FRaftPromptEntry& Entry : Info.Entries)
+	{
+		Prompt += Entry.Key + TEXT("  ") + Entry.Action + TEXT("      ");
+	}
+	return (Prompt + Info.Result).TrimEnd();
 }
 
 FString ARaftCharacter::GetWarning() const
@@ -388,6 +445,7 @@ void ARaftCharacter::Notify(const FString& Text)
 	{
 		Notice = Text;
 		NoticeTime = Now;
+		++NoticeSerial;
 	}
 	LastNotifyTime = Now;
 }

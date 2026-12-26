@@ -22,6 +22,16 @@ struct FRaftGateState
 	bool bDone = false;
 };
 
+/** Oyuncunun kapıyla ilgili aşaması. Hedef yazısı ve ekrandaki yönlendirme aynı sıralamayı kullanır. */
+enum class ERaftGatePhase : uint8
+{
+	Approach,	// Salı kapının önündeki iskeleye yanaştır.
+	Give,		// Salı cepte ya da elinde kabul edilen modül var: modülü yuvaya ver.
+	Opening,	// Modül verildi, kapı açılıyor.
+	Route,		// Sal serbest, akıntı götürüyor.
+	Done,		// Bölüm bitti.
+};
+
 /**
  * Su kapısı. Yuvasına doğru modül verilince iki kanadı yanlara açılır.
  * Kapalıyken önündeki cepte salı hafifçe tutar; kapı açılıp oyuncu sala dönünce bırakır.
@@ -50,6 +60,12 @@ public:
 
 	/** Oyuncuya gösterilecek küçük hedef yazısı. */
 	FString GetObjective(const ARaftCharacter& Player) const;
+
+	/** GetObjective'in baktığı aşama. */
+	ERaftGatePhase GetPhase(const ARaftCharacter& Player) const;
+
+	/** Kapıyı açan yuva, ayarlanmamışsa null. */
+	const ARaftSocket* GetSocket() const { return Socket.Get(); }
 
 protected:
 	virtual void BeginPlay() override;
