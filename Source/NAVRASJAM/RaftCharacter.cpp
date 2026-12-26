@@ -17,6 +17,8 @@
 #include "InputActionValue.h"
 #include "InputMappingContext.h"
 #include "OceanDriftPlank.h"
+#include "RaftHUD.h"
+#include "RaftModules.h"
 #include "UObject/ConstructorHelpers.h"
 
 namespace
@@ -33,11 +35,33 @@ namespace
 	constexpr float MinPitch = -75.f;
 	constexpr float FirstPersonMaxPitch = 85.f;
 
+	// Taşınan modülün ortası kapsül merkezinin bu kadar altında durur (cm).
+	constexpr float CarryDrop = 10.f;
+
 	template <typename T>
 	T* FindAsset(const TCHAR* Path)
 	{
 		ConstructorHelpers::FObjectFinder<T> Finder(Path);
 		return Finder.Object;
+	}
+
+	// Oyuncunun ayaklarına en yakın T. Yuvalar ve modüller yalnızca salda olmak zorunda değil,
+	// çevredeki mekanizmalarda da bulunabilir; o yüzden bütün dünyaya bakıyoruz.
+	template <typename T, typename PointType>
+	T* FindNearest(const ARaftCharacter& Player, double Reach, const AActor* Ignored, PointType GetPoint)
+	{
+		const FVector Feet = Player.GetActorLocation() - FVector(0.0, 0.0, CapsuleHalfHeight);
+		T* Best = nullptr;
+		for (TActorIterator<T> It(Player.GetWorld()); It; ++It)
+		{
+			const double Distance = FVector::Dist(GetPoint(**It), Feet);
+			if (*It != Ignored && Distance < Reach)
+			{
+				Best = *It;
+				Reach = Distance;
+			}
+		}
+		return Best;
 	}
 }
 
@@ -114,7 +138,12 @@ void ARaftCharacter::PawnClientRestart()
 {
 	Super::PawnClientRestart();
 
-	const APlayerController* PlayerController = Cast<APlayerController>(GetController());
+	APlayerController* PlayerController = Cast<APlayerController>(GetController());
+	if (PlayerController)
+	{
+		PlayerController->ClientSetHUD(ARaftHUD::StaticClass());
+	}
+
 	const ULocalPlayer* LocalPlayer = PlayerController ? PlayerController->GetLocalPlayer() : nullptr;
 	if (UEnhancedInputLocalPlayerSubsystem* Subsystem = ULocalPlayer::GetSubsystem<UEnhancedInputLocalPlayerSubsystem>(LocalPlayer))
 	{
@@ -133,6 +162,10 @@ void ARaftCharacter::SetupPlayerInputComponent(UInputComponent* PlayerInputCompo
 	Super::SetupPlayerInputComponent(PlayerInputComponent);
 
 	PlayerInputComponent->BindKey(ToggleViewKey, IE_Pressed, this, &ARaftCharacter::ToggleView);
+	PlayerInputComponent->BindKey(InteractKey, IE_Pressed, this, &ARaftCharacter::Interact);
+	PlayerInputComponent->BindKey(RemoveKey, IE_Pressed, this, &ARaftCharacter::RemoveModule);
+	PlayerInputComponent->BindKey(InstallKey, IE_Pressed, this, &ARaftCharacter::InstallModule);
+	PlayerInputComponent->BindKey(BrakeKey, IE_Pressed, this, &ARaftCharacter::ToggleBrake);
 
 	if (UEnhancedInputComponent* Input = Cast<UEnhancedInputComponent>(PlayerInputComponent))
 	{
@@ -147,6 +180,12 @@ void ARaftCharacter::SetupPlayerInputComponent(UInputComponent* PlayerInputCompo
 void ARaftCharacter::Move(const FInputActionValue& Value)
 {
 	const FVector2D Axis = Value.Get<FVector2D>();
+	if (IsAtControls())
+	{
+		ControlInput = Axis;
+		return;
+	}
+
 	const FRotationMatrix Yaw(FRotator(0.f, GetControlRotation().Yaw, 0.f));
 	AddMovementInput(Yaw.GetUnitAxis(EAxis::X), Axis.Y);
 	AddMovementInput(Yaw.GetUnitAxis(EAxis::Y), Axis.X);
@@ -177,6 +216,7 @@ void ARaftCharacter::Tick(float DeltaSeconds)
 	Super::Tick(DeltaSeconds);
 
 	UpdateView(DeltaSeconds);
+	DriveRaft(DeltaSeconds);
 
 	if (Raft.IsValid() && GetActorLocation().Z < Raft->GetDeckLocation().Z - FallResetDepth)
 	{
@@ -206,8 +246,194 @@ void ARaftCharacter::UpdateView(float DeltaSeconds)
 	GetMesh()->SetOwnerNoSee(FMath::Min(CameraDistance, CameraBoom->TargetArmLength) < HideMeshDistance);
 }
 
+bool ARaftCharacter::CanJumpInternal_Implementation() const
+{
+	return !IsAtControls() && Super::CanJumpInternal_Implementation();
+}
+
+ARaftSocket* ARaftCharacter::FindSocketInReach() const
+{
+	return FindNearest<ARaftSocket>(*this, InteractReach, nullptr, [](const ARaftSocket& Socket) { return Socket.GetActorLocation(); });
+}
+
+ARaftModule* ARaftCharacter::FindModuleInReach() const
+{
+	return FindNearest<ARaftModule>(*this, InteractReach, Carried.Get(), [](const ARaftModule& Module) { return Module.GetReachPoint(); });
+}
+
+FString ARaftCharacter::GetPrompt() const
+{
+	const auto Key = [](const FKey& InKey, const FString& Action)
+	{
+		return InKey.GetDisplayName().ToString() + TEXT("  ") + Action + TEXT("      ");
+	};
+
+	if (IsAtControls())
+	{
+		FString Prompt = Controls->IsA<ARaftRudder>() ? TEXT("A/D  Dümen      ") : TEXT("");
+		if (Raft->FindModule<ARaftMotor>())
+		{
+			Prompt += TEXT("W/S  Gaz      ");
+		}
+		if (const ARaftBrake* Brake = Raft->FindModule<ARaftBrake>())
+		{
+			Prompt += Key(BrakeKey, Brake->GetPrompt());
+		}
+		return (Prompt + Key(InteractKey, TEXT("Bırak"))).TrimEnd();
+	}
+
+	if (Carried.IsValid())
+	{
+		const FString Name = Carried->GetModuleName();
+		FString Prompt;
+		const ARaftSocket* Socket = FindSocketInReach();
+		if (Socket && !Socket->GetModule())
+		{
+			Prompt = Socket->Accepts(Carried.Get()) ? Key(InstallKey, Name + TEXT(" tak")) : Name + TEXT(" bu yuvaya uymaz      ");
+		}
+		FHitResult Ground;
+		return (Prompt + (FindDropSpot(Ground) ? Key(RemoveKey, Name + TEXT(" bırak")) : FString())).TrimEnd();
+	}
+
+	const ARaftModule* Module = FindModuleInReach();
+	if (!Module)
+	{
+		return FString();
+	}
+	if (!Module->IsInstalled())
+	{
+		return Key(RemoveKey, Module->GetModuleName() + TEXT(" al")).TrimEnd();
+	}
+	const FString Use = Module->GetPrompt();
+	return ((Use.IsEmpty() ? FString() : Key(InteractKey, Use)) + Key(RemoveKey, Module->GetModuleName() + TEXT(" sök"))).TrimEnd();
+}
+
+void ARaftCharacter::Interact()
+{
+	if (IsAtControls())
+	{
+		LeaveControls();
+		return;
+	}
+
+	ARaftModule* Module = Carried.IsValid() ? nullptr : FindModuleInReach();
+	if (Module && Module->IsInstalled())
+	{
+		Module->Interact(*this);
+	}
+}
+
+void ARaftCharacter::RemoveModule()
+{
+	if (Carried.IsValid())
+	{
+		FHitResult Ground;
+		if (FindDropSpot(Ground))
+		{
+			const FBox Bounds = Carried->GetRestBounds();
+			const FQuat Surface = FRotationMatrix::MakeFromZX(Ground.ImpactNormal, GetActorForwardVector()).ToQuat();
+			const FVector Bottom(Bounds.GetCenter().X, Bounds.GetCenter().Y, Bounds.Min.Z);
+			Carried->SetActorLocationAndRotation(Ground.ImpactPoint - Surface.RotateVector(Bottom), Surface * Carried->GetRestRotation());
+			Carried->AttachToActor(Ground.GetActor(), FAttachmentTransformRules::KeepWorldTransform);
+			Carried->SetActorEnableCollision(true);
+			Carried.Reset();
+		}
+		return;
+	}
+
+	ARaftModule* Module = FindModuleInReach();
+	if (!Module)
+	{
+		return;
+	}
+	if (ARaftSocket* Socket = Cast<ARaftSocket>(Module->GetAttachParentActor()))
+	{
+		Socket->RemoveModule();
+	}
+	PickUp(*Module);
+}
+
+void ARaftCharacter::PickUp(ARaftModule& Module)
+{
+	LeaveControls();
+	Carried = &Module;
+	Module.SetActorEnableCollision(false);
+
+	// Modüllerin orijini farklı yerlerde; gövdeyi saran kutuyu önümüze ortalıyoruz.
+	const FBox Bounds = Module.GetRestBounds();
+	const FVector Hold(CapsuleRadius * 0.5 + Bounds.GetExtent().X, 0.0, -CarryDrop);
+	Module.AttachToComponent(GetCapsuleComponent(), FAttachmentTransformRules::KeepWorldTransform);
+	Module.SetActorRelativeLocation(Hold - Bounds.GetCenter());
+	Module.SetActorRelativeRotation(Module.GetRestRotation());
+}
+
+bool ARaftCharacter::FindDropSpot(FHitResult& Ground) const
+{
+	FCollisionQueryParams Params(NAME_None, /*bTraceComplex=*/false, this);
+	Params.AddIgnoredActor(Carried.Get());
+	const FVector Start = Carried->GetReachPoint();
+	return GetWorld()->LineTraceSingleByChannel(Ground, Start, Start - FVector(0.0, 0.0, CapsuleHalfHeight * 2.0), ECC_Pawn, Params)
+		&& Ground.GetActor() && !Ground.GetActor()->IsA<ARaftModule>() && !Ground.GetActor()->IsA<ARaftSocket>();
+}
+
+void ARaftCharacter::InstallModule()
+{
+	ARaftSocket* Socket = FindSocketInReach();
+	if (Carried.IsValid() && Socket && Socket->InstallModule(Carried.Get()))
+	{
+		Carried.Reset();
+	}
+}
+
+void ARaftCharacter::ToggleBrake()
+{
+	if (ARaftBrake* Brake = IsAtControls() ? Raft->FindModule<ARaftBrake>() : nullptr)
+	{
+		Brake->Toggle();
+	}
+}
+
+void ARaftCharacter::TakeControls(ARaftModule& Module)
+{
+	if (!Raft.IsValid())
+	{
+		return;
+	}
+	Controls = &Module;
+	ControlInput = FVector2D::ZeroVector;
+
+	GetCharacterMovement()->StopMovementImmediately();
+	SetActorLocationAndRotation(Module.GetOperatorSpot() + FVector(0.f, 0.f, CapsuleHalfHeight + 3.f),
+		FRotator(0.f, Module.GetActorRotation().Yaw, 0.f), false, nullptr, ETeleportType::TeleportPhysics);
+}
+
+void ARaftCharacter::LeaveControls()
+{
+	Controls.Reset();
+}
+
+void ARaftCharacter::DriveRaft(float DeltaSeconds)
+{
+	if (!IsAtControls() || !Raft.IsValid())
+	{
+		return;
+	}
+
+	// Dümen tuş bırakılınca ortaya döner, gaz olduğu yerde kalır.
+	if (ARaftRudder* Rudder = Cast<ARaftRudder>(Controls.Get()))
+	{
+		Rudder->SetSteerAngle(FMath::FInterpConstantTo(Rudder->GetSteerAngle(), ControlInput.X * ARaftRudder::MaxSteerAngle, DeltaSeconds, SteerSpeed));
+	}
+	if (ARaftMotor* Motor = Raft->FindModule<ARaftMotor>())
+	{
+		Motor->SetThrottle(Motor->GetThrottle() + ControlInput.Y * DeltaSeconds / ThrottleTime);
+	}
+	ControlInput = FVector2D::ZeroVector;
+}
+
 void ARaftCharacter::PlaceOnRaft()
 {
+	LeaveControls();
 	GetCharacterMovement()->StopMovementImmediately();
 	SetActorLocation(Raft->GetDeckLocation() + FVector(0.f, 0.f, CapsuleHalfHeight + 5.f), false, nullptr, ETeleportType::TeleportPhysics);
 }

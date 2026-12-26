@@ -5,6 +5,7 @@
 #include "GameFramework/Actor.h"
 #include "OceanDriftPlank.generated.h"
 
+class ARaftModule;
 class AWaterBodyOcean;
 class UCameraComponent;
 class USpringArmComponent;
@@ -31,6 +32,37 @@ public:
 
 	/** Güvertenin ortası, dünya konumu. */
 	FVector GetDeckLocation() const;
+
+	/** Modüllerin kuvvet uyguladığı fizik gövdesi. */
+	UStaticMeshComponent* GetBody() const { return PlankMesh; }
+
+	/** Suya göre ileri hız (cm/sn), geri giderken eksi. Akıntıyla sürüklenmek hız sayılmaz. */
+	UFUNCTION(BlueprintPure, Category = "Sürüş")
+	float GetSpeedThroughWater() const;
+
+	/** Akıntının dünya hızı (cm/sn). */
+	UFUNCTION(BlueprintPure, Category = "Sürüş")
+	FVector GetDriftVelocity() const;
+
+	/** Suyun yatay hızı ne kadar çabuk söndürdüğü (1/sn). Tahtanın batan kısmı kadar etkilidir. */
+	float GetDragRate() const;
+
+	/** Sala takılı modüller. Her karede yenilenir. */
+	const TArray<TObjectPtr<ARaftModule>>& GetModules() const { return Modules; }
+
+	/** Saldaki ilk T modülü, yoksa null. */
+	template <typename T>
+	T* FindModule() const
+	{
+		for (ARaftModule* Module : Modules)
+		{
+			if (T* Found = Cast<T>(Module))
+			{
+				return Found;
+			}
+		}
+		return nullptr;
+	}
 
 protected:
 	virtual void BeginPlay() override;
@@ -73,6 +105,10 @@ protected:
 	UPROPERTY(EditAnywhere, Category = "Drift", meta = (ClampMin = "0"))
 	float VerticalDrag = 10.f;
 
+	/** Sal suda ilerlerken yana kaymaya karşı direnç. 0 ise dönüşte buzdaymış gibi savrulur. */
+	UPROPERTY(EditAnywhere, Category = "Sürüş", meta = (ClampMin = "0"))
+	float KeelGrip = 0.002f;
+
 	/** Play'de kamera tahtayı takip etsin mi. */
 	UPROPERTY(EditAnywhere, Category = "Camera")
 	bool bUseFollowCamera = true;
@@ -97,6 +133,12 @@ private:
 
 	void ActivateFollowCamera();
 	float ResolveDriftYaw() const;
+
+	/** Takılı modülleri bulur ve çalıştırır. */
+	void DriveModules(float DeltaSeconds);
+
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<ARaftModule>> Modules;
 
 	/** Islaklık haritasını oluşturur ve malzemelere bağlar. */
 	void CreateWetMap();

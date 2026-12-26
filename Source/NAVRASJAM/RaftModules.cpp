@@ -1,8 +1,12 @@
 #include "RaftModules.h"
 
+#include "Components/BoxComponent.h"
+#include "Components/PointLightComponent.h"
 #include "Components/SceneComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
+#include "OceanDriftPlank.h"
+#include "RaftCharacter.h"
 
 // Ölçüler SourceArt/Modules/build_modules.py ile aynı olmalı.
 namespace
@@ -21,23 +25,33 @@ namespace
 	// Çubuğun dişli kutusuna girdiği nokta.
 	const FVector LinkGuide(-20.0, 26.0, 9.0);
 
+	// Dümencinin bastığı tırtıklı sacın üstü.
+	const FVector HelmStand(-80.0, -2.0, 7.5);
+
+	// Gaz kolunun yanı, güverte üstü.
+	const FVector ThrottleStand(-30.0, 75.0, -ARaftSocket::Height);
+
 	// Açık kıskacın geriye kayması (cm).
 	constexpr double ClampTravel = 5.4;
 
-	void SetUpMesh(UStaticMeshComponent& Component, const TCHAR* MeshName, bool bSolid)
+	// Yalnızca sorgu: karakter çarpar ama sala fizik olarak eklenmez, salın kütlesi ve yüzüşü değişmez.
+	void SetUpCollision(UPrimitiveComponent& Component, bool bSolid)
 	{
-		const FString Path = FString::Printf(TEXT("/Game/CtrlDrift/Art/Meshes/Modules/%s.%s"), MeshName, MeshName);
-		Component.SetStaticMesh(LoadObject<UStaticMesh>(nullptr, *Path));
 		Component.SetMobility(EComponentMobility::Movable);
 		Component.SetGenerateOverlapEvents(false);
 		Component.SetCanEverAffectNavigation(false);
-
-		// Yalnızca sorgu: karakter çarpar ama sala fizik olarak eklenmez, salın kütlesi ve yüzüşü değişmez.
 		Component.BodyInstance.bAutoWeld = false;
 		Component.SetCollisionObjectType(ECC_WorldDynamic);
 		Component.SetCollisionResponseToAllChannels(ECR_Block);
 		Component.SetCollisionResponseToChannel(ECC_Camera, ECR_Ignore);
 		Component.SetCollisionEnabled(bSolid ? ECollisionEnabled::QueryOnly : ECollisionEnabled::NoCollision);
+	}
+
+	void SetUpMesh(UStaticMeshComponent& Component, const TCHAR* MeshName, bool bSolid)
+	{
+		const FString Path = FString::Printf(TEXT("/Game/CtrlDrift/Art/Meshes/Modules/%s.%s"), MeshName, MeshName);
+		Component.SetStaticMesh(LoadObject<UStaticMesh>(nullptr, *Path));
+		SetUpCollision(Component, bSolid);
 	}
 }
 
@@ -61,6 +75,36 @@ UStaticMeshComponent* ARaftModule::AddPart(const TCHAR* MeshName, const FVector&
 	return Part;
 }
 
+void ARaftModule::AddBlocker(const TCHAR* Name, const FVector& Location, const FVector& HalfSize)
+{
+	UBoxComponent* Box = CreateDefaultSubobject<UBoxComponent>(Name);
+	Box->SetupAttachment(ModuleRoot);
+	Box->SetRelativeLocation(Location);
+	Box->SetBoxExtent(HalfSize);
+	SetUpCollision(*Box, true);
+}
+
+bool ARaftModule::IsInstalled() const
+{
+	return Cast<ARaftSocket>(GetAttachParentActor()) != nullptr;
+}
+
+FVector ARaftModule::GetReachPoint() const
+{
+	return IsInstalled() ? GetActorLocation()
+		: GetActorTransform().TransformPosition(CalculateComponentsBoundingBoxInLocalSpace(/*bNonColliding=*/true).GetCenter());
+}
+
+FQuat ARaftModule::GetRestRotation() const
+{
+	return NeedsOwnSocket() ? FQuat(FVector::ForwardVector, UE_DOUBLE_HALF_PI) : FQuat::Identity;
+}
+
+FBox ARaftModule::GetRestBounds() const
+{
+	return CalculateComponentsBoundingBoxInLocalSpace(/*bNonColliding=*/true).TransformBy(FTransform(GetRestRotation()));
+}
+
 void ARaftModule::OnConstruction(const FTransform& Transform)
 {
 	Super::OnConstruction(Transform);
@@ -71,30 +115,46 @@ void ARaftModule::OnConstruction(const FTransform& Transform)
 
 ARaftMotor::ARaftMotor()
 {
-	PrimaryActorTick.bCanEverTick = true;
-	PrimaryActorTick.bStartWithTickEnabled = false;
-
 	Mount = AddPart(TEXT("SM_Motor_Mount"), FVector::ZeroVector, true);
 	Body = AddPart(TEXT("SM_Motor_Body"), FVector(SteerAxisX, 0.0, 0.0), true);
 	Propeller = AddPart(TEXT("SM_Motor_Propeller"), PropellerLocation, false, Body);
 }
 
-void ARaftMotor::BeginPlay()
+void ARaftMotor::DriveRaft(AOceanDriftPlank& Raft, float DeltaSeconds)
 {
-	Super::BeginPlay();
-	SetThrottle(Throttle);
-}
+	Spin = FMath::FInterpConstantTo(Spin, Throttle, DeltaSeconds, 1.f / SpinUpTime);
+	if (Spin == 0.f)
+	{
+		return;
+	}
 
-void ARaftMotor::Tick(float DeltaSeconds)
-{
-	Super::Tick(DeltaSeconds);
-	Propeller->AddLocalRotation(FRotator(0.f, 0.f, Throttle * MaxPropellerRPM * 6.f * DeltaSeconds));
+	Propeller->AddLocalRotation(FRotator(0.f, 0.f, Spin * MaxPropellerRPM * 6.f * DeltaSeconds));
+
+	// İtme, suyun direnciyle MaxSpeed'de dengelenecek kadardır.
+	UStaticMeshComponent* RaftBody = Raft.GetBody();
+	const double Force = Spin * MaxSpeed * Raft.GetDragRate() * RaftBody->GetMass();
+	RaftBody->AddForceAtLocation(Propeller->GetForwardVector().GetSafeNormal2D() * Force, Propeller->GetComponentLocation());
 }
 
 void ARaftMotor::SetThrottle(float NewThrottle)
 {
-	Throttle = FMath::Clamp(NewThrottle, -1.f, 1.f);
-	SetActorTickEnabled(!FMath::IsNearlyZero(Throttle));
+	Throttle = FMath::Clamp(NewThrottle, 0.f, 1.f);
+}
+
+void ARaftMotor::OnRemoved()
+{
+	SetThrottle(0.f);
+	Spin = 0.f;
+}
+
+void ARaftMotor::Interact(ARaftCharacter& Player)
+{
+	Player.TakeControls(*this);
+}
+
+FVector ARaftMotor::GetOperatorSpot() const
+{
+	return GetActorTransform().TransformPosition(ThrottleStand);
 }
 
 void ARaftMotor::SetSteerAngle(float NewAngle)
@@ -105,28 +165,49 @@ void ARaftMotor::SetSteerAngle(float NewAngle)
 
 void ARaftMotor::UpdateParts()
 {
-	Body->SetRelativeRotation(FRotator(0.f, SteerAngle, 0.f));
+	Body->SetRelativeRotation(FRotator(0.f, -SteerAngle, 0.f));
 }
 
 // --- Dümen ---
 
 ARaftRudder::ARaftRudder()
 {
-	Base = AddPart(TEXT("SM_Rudder_Base"), FVector::ZeroVector, true);
+	// Kaidenin çarpışması kutularla: dümenci basamağa çıkabilsin, direğe çarpsın.
+	Base = AddPart(TEXT("SM_Rudder_Base"), FVector::ZeroVector, false);
+	AddBlocker(TEXT("PostBlocker"), FVector(0.0, 0.0, 50.0), FVector(16.0, 16.0, 50.0));
+	AddBlocker(TEXT("StepBlocker"), FVector(-72.5, -2.0, -1.0), FVector(28.5, 21.5, 8.2));
 	Wheel = AddPart(TEXT("SM_Rudder_Wheel"), WheelLocation, false);
 	Blade = AddPart(TEXT("SM_Rudder_Blade"), FVector(SteerAxisX, 0.0, 0.0), false);
 	Link = AddPart(TEXT("SM_Rudder_Link"), FVector(SteerAxisX, 0.0, 0.0) + TillerPin, false);
 }
 
+void ARaftRudder::DriveRaft(AOceanDriftPlank& Raft, float DeltaSeconds)
+{
+	// Kanat akan suyu yana iter, su da kıçı ters yana. Sal suya göre durgunsa kuvvet yoktur.
+	UStaticMeshComponent* RaftBody = Raft.GetBody();
+	const double Force = Raft.GetSpeedThroughWater() * FMath::Sin(FMath::DegreesToRadians(SteerAngle)) * BladeGrip * RaftBody->GetMass();
+	RaftBody->AddForceAtLocation(-RaftBody->GetRightVector().GetSafeNormal2D() * Force, Blade->GetComponentLocation());
+}
+
+void ARaftRudder::Interact(ARaftCharacter& Player)
+{
+	Player.TakeControls(*this);
+}
+
+FVector ARaftRudder::GetOperatorSpot() const
+{
+	return GetActorTransform().TransformPosition(HelmStand);
+}
+
 void ARaftRudder::SetSteerAngle(float NewAngle)
 {
-	SteerAngle = FMath::Clamp(NewAngle, -35.f, 35.f);
+	SteerAngle = FMath::Clamp(NewAngle, -MaxSteerAngle, MaxSteerAngle);
 	UpdateParts();
 }
 
 void ARaftRudder::UpdateParts()
 {
-	const FRotator BladeRotation(0.f, SteerAngle, 0.f);
+	const FRotator BladeRotation(0.f, -SteerAngle, 0.f);
 	Blade->SetRelativeRotation(BladeRotation);
 	Wheel->SetRelativeRotation(FRotator(0.f, 0.f, SteerAngle * WheelRatio));
 
@@ -143,9 +224,37 @@ ARaftBrake::ARaftBrake()
 	Lever = AddPart(TEXT("SM_Brake_Lever"), LeverLocation, false);
 }
 
+void ARaftBrake::BeginPlay()
+{
+	Super::BeginPlay();
+	TargetBrake = Brake;
+}
+
+void ARaftBrake::DriveRaft(AOceanDriftPlank& Raft, float DeltaSeconds)
+{
+	if (Brake != TargetBrake)
+	{
+		Brake = FMath::FInterpConstantTo(Brake, TargetBrake, DeltaSeconds, 1.f / LeverTime);
+		UpdateParts();
+	}
+
+	const FVector Velocity = Raft.GetBody()->GetPhysicsLinearVelocity();
+	Raft.GetBody()->AddForce(-FVector(Velocity.X, Velocity.Y, 0.0) * BrakeStrength * Brake, NAME_None, /*bAccelChange=*/true);
+}
+
+FString ARaftBrake::GetPrompt() const
+{
+	return TargetBrake > 0.5f ? TEXT("Freni bırak") : TEXT("Freni çek");
+}
+
+void ARaftBrake::Toggle()
+{
+	TargetBrake = TargetBrake > 0.5f ? 0.f : 1.f;
+}
+
 void ARaftBrake::SetBrake(float NewBrake)
 {
-	Brake = FMath::Clamp(NewBrake, 0.f, 1.f);
+	Brake = TargetBrake = FMath::Clamp(NewBrake, 0.f, 1.f);
 	UpdateParts();
 }
 
@@ -160,12 +269,32 @@ ARaftBattery::ARaftBattery()
 {
 	Cradle = AddPart(TEXT("SM_Battery_Cradle"), FVector::ZeroVector, true);
 	Pack = AddPart(TEXT("SM_Battery_Pack"), PackLocation, true);
+
+	Light = CreateDefaultSubobject<UPointLightComponent>(TEXT("Light"));
+	Light->SetupAttachment(ModuleRoot);
+	Light->SetRelativeLocation(FVector(0.0, 0.0, 110.0));
+	Light->SetIntensityUnits(ELightUnits::Lumens);
+	Light->SetIntensity(700.f);
+	Light->SetLightColor(FLinearColor(1.f, 0.82f, 0.55f));
+	Light->SetAttenuationRadius(900.f);
+	Light->SetCastShadows(false);
+	Light->SetVisibility(false);
 }
 
 void ARaftBattery::BeginPlay()
 {
 	Super::BeginPlay();
 	UpdateParts();
+}
+
+void ARaftBattery::DriveRaft(AOceanDriftPlank& Raft, float DeltaSeconds)
+{
+	Light->SetVisibility(true);
+}
+
+void ARaftBattery::OnRemoved()
+{
+	Light->SetVisibility(false);
 }
 
 void ARaftBattery::SetCharge(float NewCharge)
@@ -233,14 +362,20 @@ ARaftModule* ARaftSocket::GetModule() const
 	return nullptr;
 }
 
+bool ARaftSocket::Accepts(const ARaftModule* Module) const
+{
+	return Module && (AcceptedModule ? Module->IsA(AcceptedModule) : !Module->NeedsOwnSocket());
+}
+
 bool ARaftSocket::InstallModule(ARaftModule* Module)
 {
-	if (!Module || GetModule())
+	if (!Accepts(Module) || GetModule())
 	{
 		return false;
 	}
 	Module->AttachToActor(this, FAttachmentTransformRules::SnapToTargetNotIncludingScale);
 	Module->SetActorRelativeLocation(FVector(0.0, 0.0, Height));
+	Module->SetActorEnableCollision(true);
 	return true;
 }
 
@@ -250,6 +385,7 @@ ARaftModule* ARaftSocket::RemoveModule()
 	if (Module)
 	{
 		Module->DetachFromActor(FDetachmentTransformRules::KeepWorldTransform);
+		Module->OnRemoved();
 	}
 	return Module;
 }

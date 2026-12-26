@@ -16,6 +16,29 @@ Aşağıdaki izometrik bölümler `BP_ThirdPersonCharacter` içindir, burada ge�
 | Fare | Kamerayı çevirir. |
 | **Space** | Zıplama. |
 | **C** | Üçüncü şahıs ↔ birinci şahıs. |
+| **E** | Dümene ya da motorun başına geçer, tekrar basınca bırakır. Fren kolunu çeker ve bırakır. |
+| **F** | Yakındaki modülü söker ya da yerden alır. Eli doluysa yere bırakır. |
+| **R** | Elindeki modülü yakındaki yuvaya takar. |
+
+Dümen veya motorun başındayken:
+
+| Giriş | Ne yapar |
+|---|---|
+| **W / S** | Gazı açar ve kısar. Bırakınca gaz olduğu yerde kalır. |
+| **A / D** | Dümeni sola ve sağa çevirir, bırakınca ortaya döner. Yalnızca dümenin başında. |
+| **Left Shift** | Freni çeker ve bırakır. |
+
+Modül yalnızca yuvasına takılıyken çalışır:
+
+| Modül | Takılıyken | Sökülünce |
+|---|---|---|
+| Dümen | Salı döndürür. Sal suda ilerlemiyorsa etkisi azdır. | Döndürülemez, motor ve fren çalışmaya devam eder. |
+| Motor | Salı ileri iter, bataryaya bağlı değildir. | İtme durur, sal akıntıyla sürüklenir. |
+| Fren | Salı neredeyse durdurur. | Yavaşlatılamaz; çekili fren de o anda bırakılır. |
+| Batarya | Salın ışığını ve ekrandaki akıntı okunu besler. | Işık ve ok kapanır. |
+
+Motor ve dümen yalnızca kendi yuvasına, fren ve batarya kendi yuvasına ya da boş yuvalara
+takılır. Yuvanın kabul ettiği tür, `RaftSocket` aktörünün `AcceptedModule` ayarıdır.
 
 Denize düşen karakter salın ortasına geri konur. Kamera uzaklığı, geçiş süresi, tuş ve
 yürüme hızı `Oyuncu` aktörünün Details panelinden değişir.
