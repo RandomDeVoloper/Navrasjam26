@@ -52,6 +52,9 @@ private:
 	void PaintPrompt(FRaftPainter& Pen) const;
 	void PaintCheckpoint(FRaftPainter& Pen) const;
 
+	/** Bitiş yazısı, sonra bütün ekranın kararması. */
+	void PaintFinish(FRaftPainter& Pen, float FinishTime) const;
+
 	TWeakObjectPtr<ARaftDashHUD> HUD;
 	TSharedPtr<FRaftUIStyle> Style;
 
