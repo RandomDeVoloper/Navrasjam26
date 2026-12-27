@@ -7,8 +7,9 @@ import unreal, os, glob
 L = lambda *a: unreal.log_warning("NAVX " + " ".join(str(x) for x in a)); A = unreal.EditorAssetLibrary; AT = unreal.AssetToolsHelpers.get_asset_tools()
 MESH, MAT = "/Game/CtrlDrift/Art/Meshes/Cevre", "/Game/CtrlDrift/Art/Materials/Cevre"; SRC = os.environ["CEVRE_FBX"]; SEC = [x for x in os.environ.get("CEVRE_AD", "").split(",") if x]
 ORTAK = {k: "MI_Cev_" + k for k in ("Tahta", "Kiris", "Kutuk", "UcDamar", "Halat", "Demir", "Siyah", "Lastik", "Galvaniz", "Beton", "Cam", "Isik", "Ag", "Samandira", "Kirmizi", "Balik", "Sac", "Korkuluk", "Pirinc", "Mercek")}
-ORTAK.update(Beyaz="MI_Ahsap_Beyaz", Kapi="MI_Ahsap_Kapi", Duvar="MI_Ahsap_Turkuaz", Kumas="MI_Kumas_Kirmizi", KumasB="MI_Kumas_Beyaz", Siva="MI_Siva_Beyaz", SivaK="MI_Siva_Kirmizi", CamSaydam="M_FenerCam", Huzme="M_FenerHuzme", Tas="MI_Kaya", Boya="MI_Kont_Kirmizi")
+ORTAK.update(Beyaz="MI_Ahsap_Beyaz", Kapi="MI_Ahsap_Kapi", Duvar="MI_Ahsap_Turkuaz", Kumas="MI_Kumas_Kirmizi", KumasB="MI_Kumas_Beyaz", Siva="MI_Siva_Beyaz", SivaK="MI_Siva_Kirmizi", CamSaydam="M_FenerCam", Huzme="M_FenerHuzme", Tas="MI_Kaya", Boya="MI_Kont_Kirmizi", Turuncu="MI_Kont_Turuncu", Pasli="MI_Kont_Pasli", Petrol="MI_Cev_Petrol", Enerji="MI_Cev_Enerji")
 OZEL = dict(SM_Konteyner_Pasli=dict(Boya="MI_Kont_Pasli"), SM_Konteyner_Hasarli=dict(Boya="MI_Kont_Hasarli"), SM_Atolye=dict(Duvar="MI_Ahsap_Kiremit", Kapi="MI_Ahsap_KapiYesil"))
+OZEL.update({k: dict(Beyaz="MI_Cev_BeyazMetal") for k in ("SM_Samandira", "SM_Bariyer_Kol", "SM_Varil")}, SM_Gemi_Enkazi=dict(Beyaz="MI_Cev_BeyazMetal", Kirmizi="MI_Kont_Kirmizi"))      # sac ustune boya: altindan ahsap degil pas cikar
 unreal.SystemLibrary.execute_console_command(None, "Interchange.FeatureFlags.Import.FBX 0")
 
 for yol in sorted(glob.glob(SRC + "/SM_*.fbx")):

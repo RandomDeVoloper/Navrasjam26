@@ -26,18 +26,29 @@ Sal 9,7 × 8,9 m, kapı açıklığı 18 m, motorla en yüksek hız 9 m/sn.
 
 Verilen modül bölüm sonunda sala geri döner (karar: 27 Aralık 2026). Oyun zaten böyle çalışıyor; GDD'deki "kalıcı kayıp" bu seviye için geçerli değil.
 
-## 2. Asset checklist: 17/30 hazır
+## 2. Asset checklist: 28/30
 
-| Grup | Hazır | Eksik |
-|---|---|---|
-| Çevre 11/11 | zemin, rampa, direk, korkuluk, konteyner (3 tip, 7 renk), balıkçı evi, atölye, büyük/orta/küçük kaya, fener | yok |
-| Oynanış 1/8 | kütük (`Oak_Tree_Log`) | şamandıra, bariyer, varil, çapa, vinç, gemi enkazı, jeneratör |
-| Dekorasyon 2/6 | liman lambası (`SM_Lantern01`), çalı ve bitki | kasa, halat yığını, can simidi, bayrak |
-| Efekt 3/5 | su köpüğü, akıntı izi (`M_CurrentFoam`), dönen fener ışığı | yağmur, şimşek |
+| Grup | Projede var | Üretildi, Unreal'a alınacak | Eksik |
+|---|---|---|---|
+| Çevre 11/11 | zemin, rampa, direk, korkuluk, konteyner (3 tip, 7 renk), balıkçı evi, atölye, büyük/orta/küçük kaya, fener | | |
+| Oynanış 8/8 | kütük (`Oak_Tree_Log`) | şamandıra, bariyer kolu, varil, çapa, vinç, gemi enkazı, jeneratör | |
+| Dekorasyon 6/6 | liman lambası (`SM_Lantern01`), çalı ve bitki | kasa, halat yığını, can simidi, bayrak | |
+| Efekt 3/5 | su köpüğü, akıntı izi (`M_CurrentFoam`), dönen fener ışığı | | yağmur, şimşek |
 
-Çevre setini Sketchfab, CGTrader gibi yerlerden almaya gerek yok. Eksik 11 model aynı
-stilde kalsın diye `SourceArt/Cevre` içindeki Python üreteciyle yapılır ve mevcut `MI_Cev_*` / `MI_Kont_*`
-materyallerini kullanır.
+Yeni modelleri projeye almak için, `SourceArt/Cevre` içinde:
+
+1. `python build_seviye01.py <fbx_klasoru>` (Python 3 ve numpy ister). 13 FBX üretir.
+2. `CEVRE_FBX=<fbx_klasoru>` ortam değişkeniyle editörde `unreal_seviye01.py` çalışır.
+   Üç yeni materyal örneği ekler; var olan model ve materyallere dokunmaz.
+
+Hareketli parçalar ayrı modeldir:
+
+| Parça | Nasıl bağlanır |
+|---|---|
+| `SM_Bariyer_Kol` (18,5 m) | `SM_Samandira` ile aynı orijin, Z ekseninde döner |
+| `SM_Vinc_Tambur` | `SM_Vinc` içinde (0, 0, 128), X ekseninde döner |
+| `SM_Jenerator_Cekirdek` | `SM_Jenerator` ile aynı orijin; `MI_Cev_Enerji` `GlowStrength` 0 → 4 |
+| `SM_Capa` | orijini asıldığı halka |
 
 ## 3. Bölge bölge yerleşim
 
@@ -74,7 +85,7 @@ L02 kapısından sonrasına (x > 6500) engel konmaz: yan akıntı zamanlaması z
 | Kanyon, `Kaya_Ucurum` ×1.5 (8) | x 25600, 27750, 29900, 32050 · y -17450 ve -22550 | yaw ~0 ve ~180 |
 | `Kaya_Orta` ×1.4 (4) | 18000, -17600 · 20500, -22300 · 16800, -22200 · 21400, -17500 | yaklaşma |
 | Direk kapıları (3) | 26500, -19500 · 28500, -20500 · 30500, -19500 | ortadan ±1000; her yanda 2 direk, ×3 |
-| `Rihtim_On` + vinç | 22750, -18600 | mevcut L03 iskelesinin arkası |
+| `Rihtim_On` + vinç | 22750, -18600 | yaw 180, önü kanala bakar; mevcut L03 iskelesinin arkası |
 | Çapa | 24350, -20000 | kapı açıldıkça vinç sarar, çapa su üstüne z +1400'e çıkar |
 | Yeni akıntı | 18400, -20000 · yarı boy 3500 × 1900 · hız 120 | L02 bitişi ile L03 arasındaki boşluk |
 
@@ -84,8 +95,8 @@ L02 kapısından sonrasına (x > 6500) engel konmaz: yan akıntı zamanlaması z
 | Fırtına alanı | x 38000 … 60500 | kenarları yumuşak: kararma, yağmur, şimşek |
 | Şamandıra (4) | 36000, -20900 · 39500, -19000 · 43000, -21000 · 46500, -19000 | yanıp sönen ışık, bataryasız da okunur |
 | `Kaya_Orta` ×1.5 (4) | 37000, -18200 · 40500, -21900 · 44500, -18000 · 47500, -22000 | |
-| Platform, `Rihtim_On` (2) | 50350 ve 51150, -18700 | mevcut L04 iskelesinin arkası |
-| Jeneratör / atölye ×0.9 | 50350, -18700 / 51250, -18650 | batarya takılınca jeneratör turkuaz yanar |
+| Platform, `Rihtim_On` (2) | 50350 ve 51150, -18700 | yaw 180; mevcut L04 iskelesinin arkası |
+| Jeneratör / atölye ×0.9 | 50350, -18700 / 51250, -18650 | yaw 180; batarya takılınca jeneratör turkuaz yanar |
 | Ayırıcı kaya, `Kaya_Ucurum` ×0.8 (3) | x 55300, 56500, 57700 · y -20000 | akıntıyı ikiye böler |
 | Dış kayalık ×1.5 (6) | x 54300, 56500, 58700 · y -16250 ve -23750 | |
 
@@ -119,10 +130,10 @@ verildi" diyorlar; oyunda kol yok, modüller de geri dönüyor.
 ## 5. Uygulama sırası
 
 1. **Editörde kontrol:** su ve ada kıyısı x = 64000'e kadar gerçekten var mı, L01 → L04 baştan sona geçiliyor mu.
-2. **Gri kutu:** §3'teki akıntılar, kayalar, mevcut modeller. Eksik modellerin yerine küp konur.
+2. **Gri kutu:** §3'teki akıntılar, kayalar, mevcut modeller. Yeni modeller henüz alınmadıysa yerlerine küp konur.
 3. **Oyna ve ayarla:** bariyer süresi, direk aralığı, fırtına kolu. Buradan sonra yerleşim kilitlenir.
 4. **Kod:** §4'teki dört sınıf.
-5. **Modeller, öncelik sırasıyla:** şamandıra + bariyer, varil, gemi enkazı, vinç + çapa, jeneratör, kasa, halat yığını, can simidi, bayrak.
+5. **Modeller:** üretildi; Unreal'a alınır, 2. adımdaki küplerin yerine konur.
 6. **Işık ve efekt:** fırtına, fener, lambalar.
 7. **Son tur:** baştan sona oynanış ve FPS ölçümü.
 
