@@ -26,20 +26,20 @@ Sal 9,7 × 8,9 m, kapı açıklığı 18 m, motorla en yüksek hız 9 m/sn.
 
 Verilen modül bölüm sonunda sala geri döner (karar: 27 Aralık 2026). Oyun zaten böyle çalışıyor; GDD'deki "kalıcı kayıp" bu seviye için geçerli değil.
 
-## 2. Asset checklist: 28/30
+## 2. Asset checklist: 30/30
 
 | Grup | Projede var | Üretildi, Unreal'a alınacak | Eksik |
 |---|---|---|---|
 | Çevre 11/11 | zemin, rampa, direk, korkuluk, konteyner (3 tip, 7 renk), balıkçı evi, atölye, büyük/orta/küçük kaya, fener | | |
 | Oynanış 8/8 | kütük (`Oak_Tree_Log`) | şamandıra, bariyer kolu, varil, çapa, vinç, gemi enkazı, jeneratör | |
 | Dekorasyon 6/6 | liman lambası (`SM_Lantern01`), çalı ve bitki | kasa, halat yığını, can simidi, bayrak | |
-| Efekt 3/5 | su köpüğü, akıntı izi (`M_CurrentFoam`), dönen fener ışığı | | yağmur, şimşek |
+| Efekt 5/5 | su köpüğü, akıntı izi (`M_CurrentFoam`), dönen fener ışığı | yağmur, şimşek (`StormZone`) | |
 
 Yeni modelleri projeye almak için, `SourceArt/Cevre` içinde:
 
 1. `python build_seviye01.py <fbx_klasoru>` (Python 3 ve numpy ister). 13 FBX üretir.
 2. `CEVRE_FBX=<fbx_klasoru>` ortam değişkeniyle editörde `unreal_seviye01.py` çalışır.
-   Üç yeni materyal örneği ekler; var olan model ve materyallere dokunmaz.
+   Üç yeni materyal örneği ile yağmur ve şimşek materyallerini ekler; var olan model ve materyallere dokunmaz.
 
 Hareketli parçalar ayrı modeldir:
 
@@ -64,7 +64,7 @@ Amaç: ilk kadrajda sıcak ışıklı liman ve ufukta fener.
 |---|---|---|
 | Bariyer 1 | -14043, -17850 | akışa dik, akış yaw -35 |
 | Bariyer 2 | -9947, -20718 | aynı, ters fazda |
-| Bariyer şamandıraları (4) | her bariyerin ortasından ±1000 | açıklık 20 m |
+| Bariyer şamandıraları (4) | her bariyerin ortasından ±1000 | `SwingBarrier` içinde gelir, ayrıca konmaz |
 | `Kaya_Orta` (4) | her bariyerin ortasından ±1650 | ×1.3, kenardan dolanmayı keser |
 
 Bariyer 10 sn açık, 8 sn kapalı. Kapalıyken sal kola yaslanıp bekler, hasar yok; erken gelen takılıp kalmaz.
@@ -93,7 +93,59 @@ L02 kapısından sonrasına (x > 6500) engel konmaz: yan akıntı zamanlaması z
 | Obje | Konum (x, y) | Not |
 |---|---|---|
 | Fırtına alanı | x 38000 … 60500 | kenarları yumuşak: kararma, yağmur, şimşek |
-| Şamandıra (4) | 36000, -20900 · 39500, -19000 · 43000, -21000 · 46500, -19000 | yanıp sönen ışık, bataryasız da okunur |
+| Şamandıra (4) | 36000, -20900 · 39500, -19000 · 43000, -21000 · 46500, -19000 | sürekli yanan ışık, bataryasız da okunur |
+| `Kaya_Orta` ×1.5 (4) | 37000, -18200 · 40500, -21900 · 44500, -18000 · 47500, -22000 | |
+| Platform, `Rihtim_On` (2) | 50350 ve 51150, -18700 | yaw 180; mevcut L04 iskelesinin arkası |
+| Jeneratör / atölye ×0.9 | 50350, -18700 / 51250, -18650 | yaw 180; batarya takılınca jeneratör turkuaz yanar |
+| Ayırıcı kaya, `Kaya_Ucurum` ×0.8 (3) | x 55300, 56500, 57700 · y -20000 | akıntıyı ikiye böler |
+| Dış kayalık ×1.5 (6) | x 54300, 56500, 58700 · y -16250 ve -23750 | |
+
+Akıntılar:
+
+| Akıntı | Merkez | Yarı boy | Yaw | Hız |
+|---|---|---|---|---|
+| Uzun yol | 41000, -20000 | 8500 × 2200 | 0 | 150 |
+| Doğru kol (`CurrentZone_L04_B` buraya taşınır) | 56500, -18000 | 3200 × 1500 | 0 | 180 |
+| Yanlış kol, geri getirir | 56500, -22000 | 3200 × 1500 | 180 | 220 |
+| Çıkış | 60300, -19300 | 2200 × 2600 | 0 | 150 |
+
+### 6. Final
+- Fener ve ada ekibin koyduğu yerde ve ölçekte kalır. Kıyı yaklaşık (63900, -17500), L04 bitişinden 38 m ötede.
+- Şu anki fener durağan mesh'lerden kurulu. Üstüne aynı yer ve ölçekte `Lighthouse` aktörü gelir, ışığı döner; eskisi gizlenir, silinmez.
+- Kıyıya küçük bir iskele (`Iskele_Uzun`, `Iskele_Zemin`, 4 direk) ve 2 lamba. Kesin yeri kıyıya ışın atılarak bulunur.
+- Sal iskeleye varınca bitiş yazısı çıkar, ekran kararır, ana menüye dönülür. Bugün son kapıdan sonra hiçbir şey olmuyor.
+
+## 4. Kod: yazıldı, Unreal'da derlenmedi
+
+Sıra: önce §2'deki alma betiği (modeller, yağmur ve şimşek materyalleri), sonra derleme.
+
+| Sınıf | İş | Yerleştirirken |
+|---|---|---|
+| `SwingBarrier` | İki şamandıra ve kolu birlikte içerir, dalgayla yüzer. Sal yoldayken kapanmaz | Aktör iki şamandıranın ortasına, X'i akış yönüne (yaw -35). İkinci bariyerde `Phase` 0.5 |
+| `RaftGateProp` | Kapı açıldıkça parçayı döndürür, taşır, parlatır | aşağıdaki tablo |
+| `StormZone` | Kararma, yağmur, rüzgâr, şimşek | Merkez 49250, -20000, su yüzeyinde; `HalfSize` 11250 × 6000. Gök gürültüsü sesi projede yok, `Thunder` boş |
+| `FinishZone` | Bitiş yazısı, kararma, ana menü (9 sn) | Fener iskelesine; `LastGate` = L04 |
+
+| Parça | Mesh | Ayar |
+|---|---|---|
+| Vinç tamburu | `SM_Vinc_Tambur`, vincin (0, 0, 128) noktası | `Gate` L03, `Turns` 6 |
+| Çapa | `SM_Capa` | `Gate` L03, `Travel` (0, 0, 1400), `bRope` açık; `Pulley` ve `Drum` noktaları editörde sürüklenir. Makaranın altına bir direk konur |
+| Jeneratör çekirdeği | `SM_Jenerator_Cekirdek`, jeneratörle aynı yer | `Gate` L04, `bGlow` açık |
+
+L03 ve L04'ün oyuncu yazıları editörde değişir. Şu an "rıhtım kolunu doğru anda çalıştır" ve "dört aletin hepsi
+verildi" diyorlar; oyunda kol yok, modüller de geri dönüyor. Önerilen:
+
+| Kapı | Alan | Yazı |
+|---|---|---|
+| L03 | `OpenText` | Vinç çapayı kaldırıyor. Sala dön |
+| L04 | `OpenText` | Jeneratör çalışıyor. Sala dön |
+| L04 | `DoneText` | Batarya geri döndü. Fenerin iskelesine yanaş |
+
+## 5. Fırtına
+| Obje | Konum (x, y) | Not |
+|---|---|---|
+| Fırtına alanı | x 38000 … 60500 | kenarları yumuşak: kararma, yağmur, şimşek |
+| Şamandıra (4) | 36000, -20900 · 39500, -19000 · 43000, -21000 · 46500, -19000 | sürekli yanan ışık, bataryasız da okunur |
 | `Kaya_Orta` ×1.5 (4) | 37000, -18200 · 40500, -21900 · 44500, -18000 · 47500, -22000 | |
 | Platform, `Rihtim_On` (2) | 50350 ve 51150, -18700 | yaw 180; mevcut L04 iskelesinin arkası |
 | Jeneratör / atölye ×0.9 | 50350, -18700 / 51250, -18650 | yaw 180; batarya takılınca jeneratör turkuaz yanar |
@@ -132,7 +184,7 @@ verildi" diyorlar; oyunda kol yok, modüller de geri dönüyor.
 1. **Editörde kontrol:** su ve ada kıyısı x = 64000'e kadar gerçekten var mı, L01 → L04 baştan sona geçiliyor mu.
 2. **Gri kutu:** §3'teki akıntılar, kayalar, mevcut modeller. Yeni modeller henüz alınmadıysa yerlerine küp konur.
 3. **Oyna ve ayarla:** bariyer süresi, direk aralığı, fırtına kolu. Buradan sonra yerleşim kilitlenir.
-4. **Kod:** §4'teki dört sınıf.
+4. **Kod:** yazıldı; derlenir, §4'teki ayarlarla yerleştirilir.
 5. **Modeller:** üretildi; Unreal'a alınır, 2. adımdaki küplerin yerine konur.
 6. **Işık ve efekt:** fırtına, fener, lambalar.
 7. **Son tur:** baştan sona oynanış ve FPS ölçümü.
