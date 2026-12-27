@@ -66,7 +66,7 @@ namespace
 	// Dönüş hızı (rad/sn) ve ivmesi (rad/sn²).
 	constexpr double TurnSpeed = 0.7;
 	constexpr double TurnGain = 4.0;
-	constexpr double MaxTurn = 2.5;
+	constexpr double RescueWaveMaxTurn = 2.5;
 
 	// Aynı yerde sayılan uzaklık (cm), her yeni dalganın güç artışı ve sınırı.
 	constexpr double SameSpot = 600.0;
@@ -77,7 +77,7 @@ namespace
 	constexpr double FoamRows[] = { -40.0, 30.0, 110.0 };
 	constexpr int32 FoamPerRow = 22;
 	const FVector FoamSize(210.0, 42.0, 100.0);
-	constexpr double FoamLift = 9.0;
+	constexpr double RescueWaveFoamLift = 9.0;
 }
 
 ARescueWave::ARescueWave()
@@ -380,7 +380,7 @@ void ARescueWave::PushRaft(float DeltaSeconds)
 	const double Goal = RouteYaw + (Rudder ? Rudder->GetSteerAngle() : 0.f);
 	const double Error = FMath::DegreesToRadians(FRotator::NormalizeAxis(Goal - Raft->GetHeading().Rotation().Yaw));
 	const double Turn = (FMath::Clamp(Error * 1.5, -TurnSpeed, TurnSpeed) - Body->GetPhysicsAngularVelocityInRadians().Z) * TurnGain;
-	Body->AddTorqueInRadians(FVector(0.0, 0.0, FMath::Clamp(Turn, -MaxTurn, MaxTurn) * Alpha * FMath::SmoothStep(0.4f, 0.9f, PushTime)), NAME_None, /*bAccelChange=*/true);
+	Body->AddTorqueInRadians(FVector(0.0, 0.0, FMath::Clamp(Turn, -RescueWaveMaxTurn, RescueWaveMaxTurn) * Alpha * FMath::SmoothStep(0.4f, 0.9f, PushTime)), NAME_None, /*bAccelChange=*/true);
 }
 
 void ARescueWave::Draw()
@@ -410,7 +410,7 @@ void ARescueWave::Draw()
 			FVector Location = Origin + Direction * (GetTravel() + FoamRows[Row] + Jitter * 90.0) + Side * Across;
 			const double Rise = GetRise(Location);
 			const double Slope = GetRise(Location + Direction * 40.0) - GetRise(Location - Direction * 40.0);
-			Location.Z = OceanWater::GetHeight(*Water, Location).Get(Crest.Z) + Rise + FoamLift;
+			Location.Z = OceanWater::GetHeight(*Water, Location).Get(Crest.Z) + Rise + RescueWaveFoamLift;
 			const double Size = FMath::Clamp(Height / WaveHeight, 0.0, 1.3) * (1.0 + Jitter * 0.6) * (1.0 - FMath::SmoothStep(0.75, 1.0, FMath::Abs(Across) / HalfLength));
 			const FVector Tilt = Direction * 80.0 + FVector(0.0, 0.0, Slope);
 			Instances.Emplace(FRotationMatrix::MakeFromYX(Tilt, Side).ToQuat(), Location, FoamSize / 100.0 * FVector(Size, Size, 1.0));
