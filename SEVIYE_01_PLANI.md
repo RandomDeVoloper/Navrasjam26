@@ -24,7 +24,7 @@ Sal 9,7 × 8,9 m, kapı açıklığı 18 m, motorla en yüksek hız 9 m/sn.
 | 5 | Fırtına | 33000 … 61000 | Batarya | Karanlıkta, akıntı oku olmadan köpüğe bakıp doğru kolu seçer |
 | 6 | Final | 61000 … ~63900 | yok | Fener ışığını izleyip adaya yanaşır |
 
-Verilen modül bölüm sonunda sala geri döner. Oyun şu an böyle çalışıyor; GDD "kalıcı kayıp" diyor (bkz. §7).
+Verilen modül bölüm sonunda sala geri döner (karar: 27 Aralık 2026). Oyun zaten böyle çalışıyor; GDD'deki "kalıcı kayıp" bu seviye için geçerli değil.
 
 ## 2. Asset checklist: 17/30 hazır
 
@@ -140,7 +140,6 @@ Süre yetmezse atılacaklar: dekorasyon, sonra bariyer 2, sonra şimşek. Fener 
 
 | Soru | Plandaki varsayım |
 |---|---|
-| Verilen modül geri dönsün mü? | Evet, bugünkü oyun gibi. Kalıcı kayıp istenirse 3–5. bölgelerin engelleri dümensiz ve motorsuz geçilecek şekilde değişmeli |
 | Harita `L_Sercu` mu, kopyası mı? | `L_Sercu`. Her aktör ayrı dosyada durduğu için ekiple çakışma azdır |
 
 ## 8. Kabul ölçütü
