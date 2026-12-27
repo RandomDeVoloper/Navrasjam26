@@ -1,7 +1,7 @@
 """Level 01'in yeni modellerini Unreal'a alir (editor Python). Var olan model ve materyallere dokunmaz.
 
 Kullanim: once  python build_seviye01.py <fbx_klasoru>
-Sonra     UnrealEditor-Cmd <proje> -run=pythonscript -script=unreal_seviye01.py   (CEVRE_FBX = fbx klasoru)
+Sonra     editorde Tools > Execute Python Script   (FBX'ler SourceArt/Cevre/fbx_seviye01 icinde, ya da CEVRE_FBX = fbx klasoru)
 Uc yeni materyal ornegini, yagmur ve simsek materyallerini (AStormZone kullanir) yoksa olusturur, sonra modelleri unreal_model.py ile alir.
 """
 import unreal, os, runpy
@@ -28,5 +28,6 @@ def isikli(ad, renk, saydam=None):
         m.set_editor_property("blend_mode", unreal.BlendMode.BLEND_TRANSLUCENT); o = ML.create_material_expression(m, unreal.MaterialExpressionConstant, -300, 200); o.set_editor_property("r", saydam); ML.connect_material_property(o, "", unreal.MaterialProperty.MP_OPACITY)
     ML.recompile_material(m); A.save_loaded_asset(m)
 isikli("M_Yagmur", (.42, .50, .56), .28); isikli("M_Simsek", (22, 28, 40))
+os.environ.setdefault("CEVRE_FBX", os.path.join(BURASI, "fbx_seviye01"))          # ayarlanmadiysa zip buraya acilir
 eksik = [k for k in YENI if not os.path.exists(os.path.join(os.environ["CEVRE_FBX"], f"SM_{k}.fbx"))]; assert not eksik, f"once build_seviye01.py calismali, eksik: {eksik}"
 os.environ["CEVRE_AD"] = ",".join("SM_" + k for k in YENI); runpy.run_path(os.path.join(BURASI, "unreal_model.py"))
