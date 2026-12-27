@@ -1,6 +1,7 @@
 #include "RaftModules.h"
 
 #include "Animation/AnimSequence.h"
+#include "Components/AudioComponent.h"
 #include "Components/BoxComponent.h"
 #include "Components/PointLightComponent.h"
 #include "Components/SceneComponent.h"
@@ -8,7 +9,9 @@
 #include "Engine/StaticMesh.h"
 #include "Kismet/GameplayStatics.h"
 #include "OceanDriftPlank.h"
+#include "RaftAudio.h"
 #include "RaftCharacter.h"
+#include "Sound/SoundAttenuation.h"
 #include "Sound/SoundBase.h"
 #include "UObject/ConstructorHelpers.h"
 
@@ -158,9 +161,12 @@ ARaftMotor::ARaftMotor()
 	// Kirişinden, iki elle alttan. Yuvada da yerde de taşırken de aynı yerden.
 	Grip.Hold = LoadMotion(TEXT("Motor_Hold"));
 	Grip.InHand = FTransform(FQuat(-0.24628, -0.54441, -0.62291, 0.50492), FVector(-26.602, -13.656, 18.694));
+	Grip.ViewShift = FVector(14.0, -4.0, -34.0);
 	Grip.Ground = LoadLift(TEXT("Motor_PickUp"), 0.6f, TEXT("Motor_PutDown"), 1.192f, FVector(-49.0, 11.0, 3.0), {0.f});
 	Grip.Socket = LoadLift(TEXT("Motor_Unmount"), 0.6f, TEXT("Motor_Mount"), 1.154f, FVector(-49.0, 11.0, 3.0), {0.f});
 	Grip.Operate = LoadMotion(TEXT("Motor_Use"));
+
+	EngineSound = RaftAudio::AddSound(*this, Body, TEXT("EngineSound"), TEXT("SW_Motor_Dongu"));
 }
 
 void ARaftMotor::TurnPropeller(float Power, float DeltaSeconds)
@@ -168,9 +174,24 @@ void ARaftMotor::TurnPropeller(float Power, float DeltaSeconds)
 	Propeller->AddLocalRotation(FRotator(0.f, 0.f, Power * MaxPropellerRPM * 6.f * DeltaSeconds));
 }
 
+void ARaftMotor::Operate(float Alpha, float DeltaSeconds)
+{
+	TurnPropeller(Alpha, DeltaSeconds);
+	UpdateSound(Alpha, DeltaSeconds);
+}
+
+void ARaftMotor::UpdateSound(float Power, float DeltaSeconds)
+{
+	const float Strength = FMath::Abs(Power);
+	Loudness = FMath::FInterpTo(Loudness, Strength > 0.f ? FMath::Lerp(0.4f, 1.f, Strength) : 0.f, DeltaSeconds, 5.f);
+	EngineSound->SetPitchMultiplier(FMath::Lerp(0.75f, 1.4f, Strength));
+	RaftAudio::Loop(*EngineSound, Loudness * EngineVolume);
+}
+
 void ARaftMotor::DriveRaft(AOceanDriftPlank& Raft, float DeltaSeconds)
 {
 	Spin = FMath::FInterpConstantTo(Spin, Throttle, DeltaSeconds, 1.f / SpinUpTime);
+	UpdateSound(Spin, DeltaSeconds);
 	if (Spin == 0.f)
 	{
 		return;
@@ -202,6 +223,8 @@ void ARaftMotor::OnRemoved()
 	SetThrottle(0.f);
 	SetSteerAngle(0.f);
 	Spin = 0.f;
+	Loudness = 0.f;
+	EngineSound->Stop();
 }
 
 void ARaftMotor::Interact(ARaftCharacter& Player)
@@ -238,6 +261,8 @@ void ARaftMotor::UpdateParts()
 
 ARaftRudder::ARaftRudder()
 {
+	SetHome(nullptr, FVector::ForwardVector);
+
 	// Kaidenin çarpışması kutularla: dümenci basamağa çıkabilsin, direğe çarpsın.
 	Base = AddPart(TEXT("SM_Rudder_Base"), FVector::ZeroVector, false);
 	AddBlocker(TEXT("PostBlocker"), FVector(0.0, 0.0, 50.0), FVector(16.0, 16.0, 50.0));
@@ -247,6 +272,7 @@ ARaftRudder::ARaftRudder()
 	// Direğinden, yan yatık.
 	Grip.Hold = LoadMotion(TEXT("Rudder_Hold"));
 	Grip.InHand = FTransform(FQuat(-0.96798, -0.09790, -0.16273, 0.16415), FVector(-16.030, 9.722, 15.715));
+	Grip.ViewShift = FVector(8.0, 0.0, -24.0);
 	Grip.Ground = LoadLift(TEXT("Rudder_PickUp"), 0.47f, TEXT("Rudder_PutDown"), 0.869f, FVector(8.0, 15.0, 40.0), {0.f});
 	Grip.Socket = LoadLift(TEXT("Rudder_Unmount"), 0.45f, TEXT("Rudder_Mount"), 0.93f, FVector(0.0, 0.0, 50.0), {0.f}); // Simidin ve sacın olmadığı yan.
 	Grip.Operate = LoadMotion(TEXT("Rudder_Use"));
@@ -352,11 +378,16 @@ ARaftBrake::ARaftBrake()
 	// Tablasının altından, tepsi gibi.
 	Grip.Hold = LoadMotion(TEXT("Brake_Hold"));
 	Grip.InHand = FTransform(FQuat(-0.22421, -0.39896, -0.59186, 0.66352), FVector(-8.450, 16.929, -16.399));
+	Grip.ViewShift = FVector(6.0, 0.0, -18.0);
 	Grip.Ground = LoadLift(TEXT("Brake_PickUp"), 0.53f, TEXT("Brake_PutDown"), 0.977f, FVector(0.0, 7.6, -5.7));
 	Grip.Socket = Grip.Ground;
 
 	// Kolun iki yanından da çekilir; karşı yanda çekmek itmeye döner.
 	Grip.Use = LoadLift(TEXT("Brake_Pull"), 0.42f, TEXT("Brake_Push"), 0.42f, FVector(0.0, 0.0, 70.0), {0.f, 180.f});
+
+	PullSound = RaftAudio::Load(TEXT("SW_Fren_Cek"));
+	ReleaseSound = RaftAudio::Load(TEXT("SW_Fren_Birak"));
+	SoundRange = RaftAudio::LoadRange();
 }
 
 void ARaftBrake::Interact(ARaftCharacter& Player)
@@ -390,6 +421,8 @@ FString ARaftBrake::GetPrompt() const
 void ARaftBrake::Toggle()
 {
 	TargetBrake = TargetBrake > 0.5f ? 0.f : 1.f;
+	UGameplayStatics::PlaySoundAtLocation(this, IsPulled() ? PullSound : ReleaseSound, Lever->GetComponentLocation(), FRotator::ZeroRotator,
+		LeverVolume, FMath::FRandRange(0.96f, 1.04f), 0.f, SoundRange);
 }
 
 void ARaftBrake::SetBrake(float NewBrake)

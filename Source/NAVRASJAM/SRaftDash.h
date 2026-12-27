@@ -50,6 +50,9 @@ private:
 	void PaintHelm(FRaftPainter& Pen) const;
 	void PaintObjective(FRaftPainter& Pen) const;
 	void PaintPrompt(FRaftPainter& Pen) const;
+
+	/** Harpunun nişangâhı: tutunacak yerde halka, balıkta mercan rengi. */
+	void PaintAim(FRaftPainter& Pen) const;
 	void PaintCheckpoint(FRaftPainter& Pen) const;
 
 	/** Bitiş yazısı, sonra bütün ekranın kararması. */
@@ -86,6 +89,12 @@ private:
 
 	FString Objective;
 	float ObjectiveAge = 100.f;
+
+	/** Nişangâhın görünürlüğü, bir şeye değince halkanın açılması ve balık rengi. */
+	float Aim = 0.f;
+	float AimOn = 0.f;
+	float AimFish = 0.f;
+	int32 Catch = 0;
 
 	FString Prompt;
 	FString Warning;

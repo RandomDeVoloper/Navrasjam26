@@ -5,8 +5,10 @@
 #include "InputCoreTypes.h"
 #include "RaftCharacter.generated.h"
 
+class AFloatingDock;
 class AOceanDriftPlank;
 class ARaftBrake;
+class ARaftHarpoon;
 class ARaftModule;
 class ARaftSocket;
 class UCameraComponent;
@@ -87,6 +89,13 @@ public:
 
 	/** Erişilebilen en yakın yuva ya da modül, yoksa null. */
 	const ARaftSocket* GetSocketInReach() const { return FindSocketInReach(); }
+
+	/** Eldeki modül R'ye basılsa nereye takılacak: yuva ve yuvanın salda alacağı duruş. Takılacak yer yoksa null. */
+	ARaftSocket* GetMountPreview(FTransform& Pose) const;
+
+	/** Eldeki modülü takmadan önce bir sonraki geçerli yöne çevirir. 1 = saat yönü, -1 = tersi. */
+	UFUNCTION(BlueprintCallable, Category = "Sal")
+	void TurnMount(int32 Direction);
 	const ARaftModule* GetModuleInReach() const { return FindModuleInReach(); }
 
 	/** Modülü vermek için ikinci basış bekleniyor mu? */
@@ -121,8 +130,18 @@ public:
 	/** Kumandayı ve elindekini bırakır. Modülü bir yere koymaz, bunu çağıran yapar. */
 	void ReleaseCarried();
 
+	/** Harpun şu an atılabilir mi: oyun sürüyor, eller boş, kumandada değil. */
+	bool CanUseHarpoon() const;
+	const ARaftHarpoon* GetHarpoon() const { return Harpoon; }
+
+	/** Yürüme ve dönme ayarlarını o anki işe göre kurar. */
+	void ApplyMovementMode();
+
 	/** Karakteri güvertenin ortasına koyar. */
 	void PlaceOnRaft();
+
+	/** Oyun bir an takılınca iskele dalgayla oyuncunun içinden geçebilir; iskelede duran oyuncu suya düşmesin, üstüne geri konur. */
+	void KeepOnDock();
 
 	const AOceanDriftPlank* GetRaft() const { return Raft.Get(); }
 
@@ -154,9 +173,17 @@ protected:
 	UPROPERTY(EditAnywhere, Category = "Kamera", meta = (ClampMin = "100"))
 	float ThirdPersonDistance = 420.f;
 
-	/** Birinci şahısta eldeki modül ve kollar görüşe girsin diye bu kadar öne ve yukarı kayar (cm). */
+	/** Birinci şahısta eldeki modülün kayması (cm): görüşün altında kalmalı, ufku kapatmamalı. */
 	UPROPERTY(EditAnywhere, Category = "Kamera")
-	FVector HoldViewOffset = FVector(30.0, 0.0, 28.0);
+	FVector HoldViewOffset = FVector(34.0, 0.0, -2.0);
+
+	/** Üçüncü şahısta elinde modül varken kameranın yana, yukarı ve geriye kayması (cm): modül gidilen yönü kapatmasın. */
+	UPROPERTY(EditAnywhere, Category = "Kamera")
+	FVector CarryViewOffset = FVector(-50.0, 55.0, 45.0);
+
+	/** Üçüncü şahısta harpun atılabilirken kameranın yana ve yukarı kayması (cm): nişangâhı karakter kapatmasın. */
+	UPROPERTY(EditAnywhere, Category = "Kamera")
+	FVector AimViewOffset = FVector(0.0, 70.0, 22.0);
 
 	/** Birinci şahısta dümendeyken gözün yeri (cm) ve bakışın eğimi (derece): hem simit hem ufuk görünsün. */
 	UPROPERTY(EditAnywhere, Category = "Kamera")
@@ -222,9 +249,23 @@ protected:
 	UPROPERTY(EditAnywhere, Category = "Input")
 	FKey InstallKey = EKeys::R;
 
+	/** Eldeki motoru ya da dümeni takmadan önce saat yönünde ve tersine çevirir. */
+	UPROPERTY(EditAnywhere, Category = "Sal")
+	FKey TurnRightKey = EKeys::MouseScrollUp;
+
+	UPROPERTY(EditAnywhere, Category = "Sal")
+	FKey TurnLeftKey = EKeys::MouseScrollDown;
+
 	/** Kumandadayken freni uzaktan çeker ve bırakır. */
 	UPROPERTY(EditAnywhere, Category = "Input")
 	FKey BrakeKey = EKeys::LeftShift;
+
+	/** Harpunla tutunup çeker (basılı tutulur) ve balık yakalar. */
+	UPROPERTY(EditAnywhere, Category = "Input")
+	FKey PullKey = EKeys::RightMouseButton;
+
+	UPROPERTY(EditAnywhere, Category = "Input")
+	FKey CatchKey = EKeys::LeftMouseButton;
 
 	/** Basılı tutulunca son kayıt noktasına döner. */
 	UPROPERTY(EditAnywhere, Category = "Input")
@@ -253,8 +294,18 @@ private:
 	void Move(const FInputActionValue& Value);
 	void Look(const FInputActionValue& Value);
 
-	void ApplyMovementMode();
 	void UpdateView(float DeltaSeconds);
+
+	void PressPull() { UseHarpoon(true); }
+	void ReleasePull();
+	void PressCatch() { UseHarpoon(false); }
+	void UseHarpoon(bool bPull);
+
+	/** İp gerginken karakter harpuna döner. */
+	void FaceRope(float DeltaSeconds);
+
+	/** Harpun denenene kadar ekranda duran ipucu; denendiyse boş. */
+	TArray<FRaftPromptEntry> GetHarpoonHints() const;
 
 	/** Kumandadayken kamerayı dönüşe katar: sal savrulur, ufuk yatar. Bırakınca yumuşakça sıfırlanır. */
 	void UpdateTurnView(float DeltaSeconds);
@@ -293,6 +344,9 @@ private:
 	/** Modülün hangi yanında durulacağını seçer. */
 	void ChooseSide();
 
+	/** Burada durulabilir mi: altında ve çevresinde modül olmayan zemin var mı? */
+	bool IsSolidGround(const FVector& Spot) const;
+
 	/** Hareketteki tutuşun modüle oturması için durulacak yer ve bakılacak yön. */
 	FVector GetStandSpot(double Turn, double& OutYaw) const;
 
@@ -314,11 +368,17 @@ private:
 	/** Modülün alındığı ya da konacağı yer, dünya uzayında. */
 	FTransform GetPlace() const;
 
-	/** Oyuncunun baktığı yön, sal uzayında: köşede motorun hangi kenara takılacağını bu seçer. */
-	FVector GetMountToward() const;
+	/** Eldeki modülün bu yuvada bakacağı yön, sal uzayında. Tekerlekle seçilmediyse motorda oyuncunun baktığı, dümende son kullanılan yön. */
+	FVector GetMountToward(const ARaftSocket& Socket) const;
 
-	/** "Motor tak (sağa)": modülün bu yuvaya nasıl takılacağı. */
+	/** Eldeki modülün takılabileceği boş yuva; yalnız saldakiler, yoksa null. */
+	ARaftSocket* FindMountSocket() const;
+
+	/** "Motor tak (sağ kenar, A ileri)": modülün bu yuvaya nasıl takılacağı. */
 	FString GetMountText(const ARaftSocket& Socket) const;
+
+	void TurnMountRight() { TurnMount(1); }
+	void TurnMountLeft() { TurnMount(-1); }
 
 	/** Elindeki modülün bırakılınca duracağı yer. Bırakacak yer yoksa false döner. */
 	bool FindDropPlace(FTransform& Place, USceneComponent*& Ground) const;
@@ -394,6 +454,11 @@ private:
 	/** Gaz kolu boşta takıldı: ters yöne geçmek için tuş bırakılıp yeniden basılır. */
 	bool bThrottleInNeutral = false;
 
+	/** Tekerlekle seçilen yön. Yalnız bu modül bu yuvanın yanındayken geçerlidir. */
+	TWeakObjectPtr<const ARaftSocket> TurnedSocket;
+	TWeakObjectPtr<const ARaftModule> TurnedModule;
+	FVector TurnedToward = FVector::ForwardVector;
+
 	float RestartHeld = 0.f;
 
 	/** Kameranın salın gerisinde kaldığı açı (derece). Kontrol açısına eklenmiş durumda. */
@@ -407,6 +472,18 @@ private:
 
 	/** Kolların görüşe kayma ağırlığı, 0..1. */
 	float HoldView = 0.f;
+
+	UPROPERTY(Transient)
+	TObjectPtr<ARaftHarpoon> Harpoon;
+
+	/** Harpun atılabilirken kameranın omuza kayma ağırlığı, 0..1. */
+	float AimView = 0.f;
+
+	/** En son üstünde durulan iskele; sala basınca unutulur. */
+	TWeakObjectPtr<const AFloatingDock> LastDock;
+
+	/** Taşınan modülün birinci şahıstaki ek kayması; modül bırakılınca kollar dönerken de geçerli. */
+	FVector ViewShift = FVector::ZeroVector;
 
 	/** Eğilmeden önceki bakış eğimi (derece). Bakış zaten eğilmediyse boş. */
 	TOptional<double> PitchBefore;

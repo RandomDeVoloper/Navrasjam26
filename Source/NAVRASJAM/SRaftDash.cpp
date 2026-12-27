@@ -8,6 +8,7 @@
 #include "RaftCheckpoint.h"
 #include "RaftDashHUD.h"
 #include "RaftGate.h"
+#include "RaftHarpoon.h"
 #include "RaftModules.h"
 #include "RaftSettings.h"
 #include "RaftUIStyle.h"
@@ -90,6 +91,13 @@ void SRaftDash::Tick(const FGeometry& Geometry, const double Now, const float Re
 		Objective = NewObjective;
 		ObjectiveAge = 0.f;
 	}
+
+	const ARaftHarpoon* Harpoon = Player->GetHarpoon();
+	const EHarpoonAim Target = Harpoon ? Harpoon->GetAim() : EHarpoonAim::None;
+	Aim = Approach(Aim, Target != EHarpoonAim::None && !Harpoon->IsRoping() ? 1.f : 0.f, 10.f, DeltaSeconds);
+	AimOn = Approach(AimOn, Target == EHarpoonAim::Anchor || Target == EHarpoonAim::Fish ? 1.f : 0.f, 14.f, DeltaSeconds);
+	AimFish = Approach(AimFish, Target == EHarpoonAim::Fish ? 1.f : 0.f, 14.f, DeltaSeconds);
+	Catch = Harpoon ? Harpoon->GetCatch() : 0;
 
 	Prompt = Player->GetPrompt();
 	const FString NewWarning = Player->GetWarning();
@@ -192,6 +200,9 @@ int32 SRaftDash::OnPaint(const FPaintArgs& Args, const FGeometry& Geometry, cons
 	Pen.Offset = FVector2f(0.f, 60.f * Entry);
 	PaintHelm(Pen);
 	Pen.Alpha = Alpha;
+	Pen.Offset = FVector2f::ZeroVector;
+	PaintAim(Pen);
+	Pen.Offset = FVector2f(0.f, 60.f * Entry);
 	PaintPrompt(Pen);
 	PaintCheckpoint(Pen);
 	return Pen.GetLayer() + 4;
@@ -211,6 +222,11 @@ void SRaftDash::PaintFinish(FRaftPainter& Pen, float FinishTime) const
 	const float Line = FMath::SmoothStep(2.2f, 3.2f, FinishTime);
 	Pen.Text(TEXT("Fenere ulaştın"), Middle + FVector2f(0.f, -40.f + 24.f * (1.f - Title)), 104.f, RaftColor::Bone.CopyWithNewOpacity(Title), ERaftFont::Strong, ERaftAlign::Center);
 	Pen.Text(TEXT("Kontrolü bıraktın, akıntı seni getirdi."), Middle + FVector2f(0.f, 52.f), 38.f, RaftColor::Current.CopyWithNewOpacity(Line), ERaftFont::Text, ERaftAlign::Center);
+	if (Catch > 0)
+	{
+		const float Tally = FMath::SmoothStep(3.0f, 4.0f, FinishTime);
+		Pen.Text(FString::Printf(TEXT("Yolda tuttuğun balık: %d"), Catch), Middle + FVector2f(0.f, 112.f), 30.f, RaftColor::Bone.CopyWithNewOpacity(0.85f * Tally), ERaftFont::Text, ERaftAlign::Center);
+	}
 	Pen.NextLayer();
 	Pen.NextLayer();
 	Pen.Plate(Middle, Pen.Size * 1.1f, FLinearColor(0.f, 0.f, 0.f, Black));
@@ -461,6 +477,27 @@ void SRaftDash::PaintObjective(FRaftPainter& Pen) const
 	Pen.Lines(Points, RaftColor::Deep.CopyWithNewOpacity(0.45f), 6.f);
 	Pen.Lines(MoveTemp(Points), RaftColor::Current, 2.5f);
 	Pen.Alpha = Kept;
+}
+
+void SRaftDash::PaintAim(FRaftPainter& Pen) const
+{
+	if (Aim < 0.01f)
+	{
+		return;
+	}
+	const FVector2f Middle = Pen.Size * 0.5f;
+	const FLinearColor Color = FMath::Lerp(RaftColor::Bone, RaftColor::Coral, AimFish);
+	Pen.NextLayer();
+	Pen.Disc(Middle, 4.5f, RaftColor::Deep.CopyWithNewOpacity(0.55f * Aim));
+	Pen.NextLayer();
+	Pen.Disc(Middle, 2.8f, Color.CopyWithNewOpacity((0.55f + 0.45f * AimOn) * Aim));
+	if (AimOn > 0.01f)
+	{
+		const float Radius = 26.f - 10.f * AimOn;
+		Pen.Arc(Middle, Radius, 0.f, UE_TWO_PI, RaftColor::Deep.CopyWithNewOpacity(0.45f * AimOn * Aim), 5.f);
+		Pen.NextLayer();
+		Pen.Arc(Middle, Radius, 0.f, UE_TWO_PI, Color.CopyWithNewOpacity(AimOn * Aim), 2.5f);
+	}
 }
 
 void SRaftDash::PaintPrompt(FRaftPainter& Pen) const

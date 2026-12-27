@@ -5,6 +5,7 @@
 #include "RaftGateProp.generated.h"
 
 class ARaftGate;
+class UAudioComponent;
 class UMaterialInstanceDynamic;
 class UPointLightComponent;
 class UStaticMeshComponent;
@@ -82,6 +83,13 @@ protected:
 
 	UPROPERTY(EditAnywhere, Category = "Parıltı", meta = (EditCondition = "bGlow", ClampMin = "100"))
 	float LightRange = 2500.f;
+
+	/** Parlayan parçanın uğultusu; ışıkla birlikte yükselir. */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Parıltı")
+	TObjectPtr<UAudioComponent> Hum;
+
+	UPROPERTY(EditAnywhere, Category = "Parıltı", meta = (EditCondition = "bGlow", ClampMin = "0", ClampMax = "4"))
+	float HumVolume = 1.f;
 
 private:
 	/** Alpha: 0 = kapı kapalı, 1 = açık. */

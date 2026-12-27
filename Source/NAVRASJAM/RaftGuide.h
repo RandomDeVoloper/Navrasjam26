@@ -34,7 +34,15 @@ public:
 	 */
 	void SetTargets(ARaftModule* GlowModule, const ARaftModule* GhostSource, ARaftSocket* GhostSocket);
 
+	/** Eldeki modülün silüetini salda, takılınca alacağı duruşta gösterir. Pose: yuvanın salda alacağı duruş. Source ya da Socket boşsa kaybolur. */
+	void SetMount(const ARaftModule* Source, ARaftSocket* Socket, const FTransform& Pose);
+
 private:
+	bool CreateMaterials();
+
+	/** Modülün silüetini SocketPose duruşundaki bir yuvanın üstüne çizer; SocketPose Parent'a göredir. */
+	void AddGhost(const ARaftModule& Source, USceneComponent& Parent, const FTransform& SocketPose);
+
 	/** Bir kaynak mesh bileşeninin görünür bir kopyasını verilen bileşene bağlar. */
 	UStaticMeshComponent* AddProxy(const UStaticMeshComponent& Source, USceneComponent& Parent, const FTransform& Relative, UMaterialInterface& Material);
 
@@ -60,6 +68,7 @@ private:
 	TWeakObjectPtr<ARaftModule> GlowTarget;
 	TWeakObjectPtr<const ARaftModule> GhostTarget;
 	TWeakObjectPtr<ARaftSocket> SocketTarget;
+	FTransform MountPose;
 
 	/** 0 = görünmez, 1 = tam. Hedef gelip gidince yumuşak geçiş. */
 	float Presence = 0.f;

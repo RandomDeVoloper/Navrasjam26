@@ -3,6 +3,7 @@
 #include "Engine/World.h"
 #include "Framework/Application/SlateApplication.h"
 #include "GameFramework/GameUserSettings.h"
+#include "Kismet/KismetSystemLibrary.h"
 #include "RaftDashHUD.h"
 #include "RaftModules.h"
 #include "RaftSettings.h"
@@ -27,6 +28,68 @@ namespace
 	bool IsConfirmKey(const FKey& Key)
 	{
 		return Key == EKeys::Enter || Key == EKeys::SpaceBar || Key == EKeys::E || Key == EKeys::Gamepad_FaceButton_Bottom;
+	}
+
+	// Render ölçeği yüzdeleri; 0 = motor ekrana göre seçer. Kare sınırında 0 = sınırsız.
+	constexpr float RenderScales[] = { 0.f, 50.f, 60.f, 70.f, 80.f, 90.f, 100.f };
+	constexpr float FrameLimits[] = { 30.f, 45.f, 60.f, 90.f, 120.f, 144.f, 0.f };
+
+	// Son değişiklikten bu kadar sonra uygulanır (sn).
+	constexpr float VideoApplyDelay = 0.7f;
+
+	template <typename T, int32 Count>
+	T Cycle(const T (&Values)[Count], T Current, int32 Step)
+	{
+		int32 Nearest = 0;
+		for (int32 Index = 1; Index < Count; ++Index)
+		{
+			Nearest = FMath::Abs(Values[Index] - Current) < FMath::Abs(Values[Nearest] - Current) ? Index : Nearest;
+		}
+		return Values[(Nearest + Step + Count) % Count];
+	}
+
+	/** Seçilebilen çözünürlükler, küçükten büyüğe. Pencere masaüstünden küçük olmalı. */
+	TArray<FIntPoint> GetResolutions(const UGameUserSettings& Video, bool bWindowed)
+	{
+		constexpr int32 MinHeight = 600;
+		const FIntPoint Desktop = Video.GetDesktopResolution();
+		TArray<FIntPoint> Supported;
+		UKismetSystemLibrary::GetSupportedFullscreenResolutions(Supported);
+		Supported.Append({ FIntPoint(1280, 720), FIntPoint(1600, 900), Desktop });
+		TArray<FIntPoint> Result;
+		for (const FIntPoint& Size : Supported)
+		{
+			const bool bFits = bWindowed ? Size.X < Desktop.X && Size.Y < Desktop.Y : Size.X <= Desktop.X && Size.Y <= Desktop.Y;
+			if (bFits && Size.Y >= MinHeight && Size.X > Size.Y)
+			{
+				Result.AddUnique(Size);
+			}
+		}
+		Result.Sort([](const FIntPoint& A, const FIntPoint& B) { return A.X != B.X ? A.X < B.X : A.Y < B.Y; });
+		return Result;
+	}
+
+	/** Masaüstü boyutundaki tam ekran kenarlıksız penceredir (alt-tab sorunsuz), küçüğü ekranın kipini değiştirir. */
+	void SetScreen(UGameUserSettings& Video, const FIntPoint& Size, bool bWindowed)
+	{
+		Video.SetScreenResolution(Size);
+		Video.SetFullscreenMode(bWindowed ? EWindowMode::Windowed : Size == Video.GetDesktopResolution() ? EWindowMode::WindowedFullscreen : EWindowMode::Fullscreen);
+	}
+
+	/** Bütün gruplar aynıysa kalite düzeyi, değilse -1. Render ölçeği ayrı seçildiği için sayılmaz. */
+	int32 GetQuality(const UGameUserSettings& Video)
+	{
+		const int32 Level = Video.GetGlobalIlluminationQuality();
+		const bool bSame = Video.GetShadowQuality() == Level && Video.GetReflectionQuality() == Level && Video.GetPostProcessingQuality() == Level
+			&& Video.GetTextureQuality() == Level && Video.GetVisualEffectQuality() == Level && Video.GetFoliageQuality() == Level;
+		return bSame ? FMath::Min(Level, 3) : INDEX_NONE;
+	}
+
+	float GetRenderScale(const UGameUserSettings& Video)
+	{
+		float Normalized = 0.f, Value = 0.f, Min = 0.f, Max = 0.f;
+		Video.GetResolutionScaleInformationEx(Normalized, Value, Min, Max);
+		return Value;
 	}
 
 	// Kalite ve pencere ayarı editörde editörün kendisini değiştirir; orada dokunmuyoruz.
@@ -69,7 +132,12 @@ void SRaftMenu::OpenPage(EPage NewPage, EItem Select)
 	if (Page == EPage::Settings)
 	{
 		Items = { { EItem::Volume, TEXT("Ses") }, { EItem::LookSpeed, TEXT("Bakış hızı") }, { EItem::Sway, TEXT("Kamera sallantısı") },
-			{ EItem::Quality, TEXT("Görüntü kalitesi") }, { EItem::FullScreen, TEXT("Tam ekran") }, { EItem::Back, TEXT("Geri") } };
+			{ EItem::Video, TEXT("Görüntü") }, { EItem::Back, TEXT("Geri") } };
+	}
+	else if (Page == EPage::Video)
+	{
+		Items = { { EItem::Resolution, TEXT("Çözünürlük") }, { EItem::FullScreen, TEXT("Tam ekran") }, { EItem::Quality, TEXT("Kalite") },
+			{ EItem::RenderScale, TEXT("Render ölçeği") }, { EItem::FrameLimit, TEXT("Kare sınırı") }, { EItem::VSync, TEXT("Dikey eşitleme") }, { EItem::Back, TEXT("Geri") } };
 	}
 	else if (Page == EPage::Controls)
 	{
@@ -96,6 +164,10 @@ void SRaftMenu::Tick(const FGeometry& Geometry, const double Now, const float Re
 	PageAge += DeltaSeconds;
 	SelectAge += DeltaSeconds;
 	Grip = FMath::FInterpTo(Grip, Pressed != INDEX_NONE ? 1.f : 0.f, DeltaSeconds, 9.f);
+	if (VideoDelay >= 0.f && (VideoDelay -= DeltaSeconds) < 0.f)
+	{
+		ApplyVideo();
+	}
 	for (int32 Index = 0; Index < Weights.Num(); ++Index)
 	{
 		Weights[Index] = FMath::FInterpTo(Weights[Index], Index == Selected ? 1.f : 0.f, DeltaSeconds, 12.f);
@@ -142,13 +214,29 @@ void SRaftMenu::Activate(EItem Item)
 	case EItem::Checkpoint: HUD->ReturnToCheckpoint(); break;
 	case EItem::Controls: OpenPage(EPage::Controls, EItem::Back); break;
 	case EItem::Settings: OpenPage(EPage::Settings, EItem::Volume); break;
+	case EItem::Video: OpenPage(EPage::Video, EItem::Resolution); break;
 	case EItem::MainMenu: HUD->ReturnToMainMenu(); break;
 	case EItem::Quit: HUD->QuitGame(); break;
-	case EItem::Sway:
-	case EItem::Quality:
-	case EItem::FullScreen: Adjust(Item, 1); break;
-	case EItem::Back: OpenPage(EPage::Main, Page == EPage::Controls ? EItem::Controls : EItem::Settings); break;
-	default: break;
+	case EItem::Back:
+		if (Page == EPage::Video)
+		{
+			if (VideoDelay >= 0.f)
+			{
+				ApplyVideo();
+			}
+			OpenPage(EPage::Settings, EItem::Video);
+		}
+		else
+		{
+			OpenPage(EPage::Main, Page == EPage::Controls ? EItem::Controls : EItem::Settings);
+		}
+		break;
+	default:
+		if (IsSetting(Item) && !IsSlider(Item))
+		{
+			Adjust(Item, 1);
+		}
+		break;
 	}
 }
 
@@ -186,23 +274,62 @@ void SRaftMenu::Adjust(EItem Item, int32 Step)
 		Settings.bCameraSway = !Settings.bCameraSway;
 		Settings.SaveConfig();
 	}
-	else if (CanChangeVideo())
+	else if (IsVideo(Item) && CanChangeVideo())
 	{
-		UGameUserSettings& Video = *GEngine->GetGameUserSettings();
-		if (Item == EItem::Quality)
-		{
-			// Elle karıştırılmış ayar -1 döner; oradan Yüksek'ten başlar.
-			const int32 Level = Video.GetOverallScalabilityLevel() < 0 ? 2 : Video.GetOverallScalabilityLevel();
-			Video.SetOverallScalabilityLevel((FMath::Min(Level, 3) + Step + 4) % 4);
-		}
-		else
-		{
-			const bool bWindowed = Video.GetFullscreenMode() == EWindowMode::Windowed;
-			Video.SetScreenResolution(bWindowed ? Video.GetDesktopResolution() : FIntPoint(1280, 720));
-			Video.SetFullscreenMode(bWindowed ? EWindowMode::WindowedFullscreen : EWindowMode::Windowed);
-		}
-		Video.ApplySettings(false);
+		AdjustVideo(Item, Step);
 	}
+}
+
+void SRaftMenu::AdjustVideo(EItem Item, int32 Step)
+{
+	UGameUserSettings& Video = *GEngine->GetGameUserSettings();
+	const bool bWindowed = Video.GetFullscreenMode() == EWindowMode::Windowed;
+	const FIntPoint Size = Video.GetScreenResolution();
+	if (Item == EItem::Resolution)
+	{
+		const TArray<FIntPoint> Sizes = GetResolutions(Video, bWindowed);
+		const int32 Current = Sizes.IndexOfByKey(Size);
+		if (!Sizes.IsEmpty())
+		{
+			SetScreen(Video, Current == INDEX_NONE ? Sizes.Last() : Sizes[(Current + Step + Sizes.Num()) % Sizes.Num()], bWindowed);
+		}
+	}
+	else if (Item == EItem::FullScreen)
+	{
+		// Pencereye geçerken ekrandan taşmasın; tam ekrana dönerken masaüstü çözünürlüğü açılır.
+		const TArray<FIntPoint> Sizes = GetResolutions(Video, true);
+		SetScreen(Video, bWindowed || Sizes.IsEmpty() ? Video.GetDesktopResolution() : Sizes.Contains(Size) ? Size : Sizes.Last(), !bWindowed);
+	}
+	else if (Item == EItem::Quality)
+	{
+		// Kalite render ölçeğini de sıfırlar; oyuncunun seçtiği ölçek kalsın.
+		const float Scale = GetRenderScale(Video);
+		const int32 Level = GetQuality(Video);
+		Video.SetOverallScalabilityLevel(Level == INDEX_NONE ? 1 : (Level + Step + 4) % 4);
+		Video.SetResolutionScaleValueEx(Scale);
+	}
+	else if (Item == EItem::RenderScale)
+	{
+		Video.SetResolutionScaleValueEx(Cycle(RenderScales, GetRenderScale(Video), Step));
+	}
+	else if (Item == EItem::FrameLimit)
+	{
+		Video.SetFrameRateLimit(Cycle(FrameLimits, Video.GetFrameRateLimit(), Step));
+	}
+	else if (Item == EItem::VSync)
+	{
+		Video.SetVSyncEnabled(!Video.IsVSyncEnabled());
+	}
+	VideoDelay = VideoApplyDelay;
+}
+
+void SRaftMenu::ApplyVideo()
+{
+	VideoDelay = -1.f;
+	UGameUserSettings& Video = *GEngine->GetGameUserSettings();
+	Video.ApplySettings(false);
+	Video.ConfirmVideoMode();
+	Video.SaveSettings();
 }
 
 FString SRaftMenu::GetValue(EItem Item) const
@@ -225,12 +352,15 @@ FString SRaftMenu::GetValue(EItem Item) const
 		return TEXT("Editörde değişmez");
 	}
 	const UGameUserSettings& Video = *GEngine->GetGameUserSettings();
-	if (Item == EItem::Quality)
+	switch (Item)
 	{
-		const int32 Level = Video.GetOverallScalabilityLevel();
-		return Level < 0 ? TEXT("Özel") : QualityNames[FMath::Min(Level, 3)];
+	case EItem::Resolution: return FString::Printf(TEXT("%d x %d"), Video.GetScreenResolution().X, Video.GetScreenResolution().Y);
+	case EItem::Quality: return GetQuality(Video) == INDEX_NONE ? TEXT("Özel") : QualityNames[GetQuality(Video)];
+	case EItem::RenderScale: return GetRenderScale(Video) <= 0.f ? FString(TEXT("Otomatik")) : FString::Printf(TEXT("%%%d"), FMath::RoundToInt(GetRenderScale(Video)));
+	case EItem::FrameLimit: return Video.GetFrameRateLimit() <= 0.f ? FString(TEXT("Sınırsız")) : FString::Printf(TEXT("%d"), FMath::RoundToInt(Video.GetFrameRateLimit()));
+	case EItem::VSync: return Video.IsVSyncEnabled() ? TEXT("Açık") : TEXT("Kapalı");
+	default: return Video.GetFullscreenMode() == EWindowMode::Windowed ? TEXT("Kapalı") : TEXT("Açık");
 	}
-	return Video.GetFullscreenMode() == EWindowMode::Windowed ? TEXT("Kapalı") : TEXT("Açık");
 }
 
 // Girdi
@@ -521,7 +651,7 @@ void SRaftMenu::PaintTitle(FRaftPainter& Pen) const
 	}
 	else
 	{
-		const TCHAR* Heading = Page == EPage::Settings ? TEXT("Ayarlar") : Page == EPage::Controls ? TEXT("Kontroller") : TEXT("Duraklatıldı");
+		const TCHAR* Heading = Page == EPage::Settings ? TEXT("Ayarlar") : Page == EPage::Video ? TEXT("Görüntü") : Page == EPage::Controls ? TEXT("Kontroller") : TEXT("Duraklatıldı");
 		Pen.Text(Heading, FVector2f(Margin + 2.f, 332.f), 40.f, RaftColor::Current, ERaftFont::Strong);
 	}
 }
@@ -549,7 +679,7 @@ void SRaftMenu::PaintItems(FRaftPainter& Pen) const
 
 		if (IsSetting(Item.Id))
 		{
-			const bool bLocked = !IsSlider(Item.Id) && Item.Id != EItem::Sway && !CanChangeVideo();
+			const bool bLocked = IsVideo(Item.Id) && !CanChangeVideo();
 			const FLinearColor ValueColor = bLocked ? RaftColor::Bone.CopyWithNewOpacity(0.5f) : FMath::Lerp(RaftColor::Bone, RaftColor::Current, Weight);
 			if (IsSlider(Item.Id))
 			{
@@ -576,7 +706,7 @@ void SRaftMenu::PaintItems(FRaftPainter& Pen) const
 	{
 		Hint.X += Pen.Key(TEXT("W S"), TEXT("Seç"), Hint, 22.f, HintColor) + 30.f;
 	}
-	if (Page == EPage::Settings)
+	if (Page == EPage::Settings || Page == EPage::Video)
 	{
 		Hint.X += Pen.Key(TEXT("A D"), TEXT("Değiştir"), Hint, 22.f, HintColor) + 30.f;
 	}
@@ -640,26 +770,28 @@ void SRaftMenu::PaintControls(FRaftPainter& Pen) const
 	static const FRow Deck[] = {
 		{ TEXT("W A S D"), TEXT("Yürü") }, { TEXT("Space"), TEXT("Zıpla") }, { TEXT("C"), TEXT("Bakışı değiştir") },
 		{ TEXT("E"), TEXT("Dümene ya da motora geç, freni çek") }, { TEXT("F"), TEXT("Modülü sök, al, yere bırak") },
-		{ TEXT("R"), TEXT("Elindeki modülü tak ya da ver") }, { TEXT("T"), TEXT("Basılı tut: kayıt noktasına dön") }, { TEXT("P"), TEXT("Duraklat") } };
+		{ TEXT("R"), TEXT("Elindeki modülü tak ya da ver") }, { TEXT("Tekerlek"), TEXT("Takmadan önce yönünü çevir") }, { TEXT("T"), TEXT("Basılı tut: kayıt noktasına dön") }, { TEXT("P"), TEXT("Duraklat") } };
 	static const FRow HelmRows[] = {
 		{ TEXT("W S"), TEXT("İleri ve geri gaz") }, { TEXT("A D"), TEXT("Dümeni çevir") }, { TEXT("Shift"), TEXT("Freni çek, bırak") }, { TEXT("E"), TEXT("Kumandayı bırak") } };
+	static const FRow HarpoonRows[] = { { TEXT("Sağ tık"), TEXT("Basılı tut: tutunduğun yere çekil") }, { TEXT("Sol tık"), TEXT("Balık yakala") } };
 
 	const float Kept = Pen.Alpha;
 	Pen.Alpha *= FMath::SmoothStep(0.f, 0.3f, PageAge);
-	const auto Column = [&Pen](const TCHAR* Heading, TConstArrayView<FRow> Rows, float X)
+	const auto Column = [&Pen](const TCHAR* Heading, TConstArrayView<FRow> Rows, float X, float Top)
 	{
 		constexpr float KeyColumn = 138.f;
-		Pen.Text(Heading, FVector2f(X, 400.f), 32.f, RaftColor::Bone.CopyWithNewOpacity(0.75f), ERaftFont::Text);
-		float Y = 460.f;
+		Pen.Text(Heading, FVector2f(X, Top), 32.f, RaftColor::Bone.CopyWithNewOpacity(0.75f), ERaftFont::Text);
+		float Y = Top + 60.f;
 		for (const FRow& Row : Rows)
 		{
 			const float Cap = Pen.Key(Row.Key, FString(), FVector2f::ZeroVector, 27.f, RaftColor::Bone, false) - 13.5f;
 			Pen.Key(Row.Key, FString(), FVector2f(X + KeyColumn - Cap, Y), 27.f, RaftColor::Bone);
 			Pen.Text(Row.Action, FVector2f(X + KeyColumn + 20.f, Y), 30.f, RaftColor::Bone);
-			Y += 54.f;
+			Y += 50.f;
 		}
 	};
-	Column(TEXT("Güvertede"), Deck, Margin);
-	Column(TEXT("Dümende ve motorda"), HelmRows, Margin + 620.f);
+	Column(TEXT("Güvertede"), Deck, Margin, 400.f);
+	Column(TEXT("Dümende ve motorda"), HelmRows, Margin + 620.f, 400.f);
+	Column(TEXT("Harpun"), HarpoonRows, Margin + 620.f, 700.f);
 	Pen.Alpha = Kept;
 }

@@ -24,6 +24,13 @@ public:
 	UPROPERTY(Config)
 	bool bCameraSway = true;
 
+	/** Görüntü kalitesi bu bilgisayar için bir kez seçildi mi? */
+	UPROPERTY(Config)
+	bool bQualityChosen = false;
+
 	/** Sesi bu dünyada uygular. */
 	void ApplyVolume(const UWorld& World) const;
+
+	/** İlk açılışta bilgisayarı ölçüp kaliteyi seçer; sonrası oyuncunundur. Editörde bir şey yapmaz. */
+	void ChooseQuality();
 };

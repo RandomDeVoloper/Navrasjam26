@@ -35,6 +35,7 @@ ARaftGuide::ARaftGuide()
 UStaticMeshComponent* ARaftGuide::AddProxy(const UStaticMeshComponent& Source, USceneComponent& Parent, const FTransform& Relative, UMaterialInterface& Material)
 {
 	UStaticMeshComponent* Proxy = NewObject<UStaticMeshComponent>(this);
+	Proxy->SetForceDisableNanite(true); // Nanite saydam malzeme çizemez; pakette siluet gri varsayılana düşer.
 	Proxy->SetStaticMesh(Source.GetStaticMesh());
 	Proxy->SetMobility(EComponentMobility::Movable);
 	Proxy->SetCollisionEnabled(ECollisionEnabled::NoCollision);
@@ -114,24 +115,29 @@ void ARaftGuide::RebuildGhost(const ARaftModule* Source, ARaftSocket* Socket)
 	{
 		return;
 	}
+	AddGhost(*Source, *Socket->GetRootComponent(), FTransform::Identity);
+}
+
+void ARaftGuide::AddGhost(const ARaftModule& Source, USceneComponent& Parent, const FTransform& SocketPose)
+{
 	const FTransform InSocket(FRotator::ZeroRotator, FVector(0.0, 0.0, ARaftSocket::Height));
 	TArray<UStaticMeshComponent*> Parts;
-	Source->GetComponents<UStaticMeshComponent>(Parts);
+	Source.GetComponents<UStaticMeshComponent>(Parts);
 	for (const UStaticMeshComponent* Part : Parts)
 	{
 		if (Part->GetStaticMesh() && Part->IsVisible())
 		{
-			const FTransform InModule = Part->GetComponentTransform().GetRelativeTransform(Source->GetActorTransform());
-			GhostParts.Add(AddProxy(*Part, *Socket->GetRootComponent(), InModule * InSocket, *GhostMaterial));
+			const FTransform InModule = Part->GetComponentTransform().GetRelativeTransform(Source.GetActorTransform());
+			GhostParts.Add(AddProxy(*Part, Parent, InModule * InSocket * SocketPose, *GhostMaterial));
 		}
 	}
 }
 
-void ARaftGuide::SetTargets(ARaftModule* GlowModule, const ARaftModule* GhostSource, ARaftSocket* GhostSocket)
+bool ARaftGuide::CreateMaterials()
 {
 	if (!BaseMaterial)
 	{
-		return;
+		return false;
 	}
 	if (!GlowMaterial)
 	{
@@ -145,6 +151,34 @@ void ARaftGuide::SetTargets(ARaftModule* GlowModule, const ARaftModule* GhostSou
 		GhostMaterial->SetScalarParameterValue(TEXT("Base"), 0.16f);
 		GhostMaterial->SetScalarParameterValue(TEXT("Rim"), 0.9f);
 		GhostMaterial->SetScalarParameterValue(TEXT("RimPower"), 2.5f);
+	}
+	return true;
+}
+
+void ARaftGuide::SetMount(const ARaftModule* Source, ARaftSocket* Socket, const FTransform& Pose)
+{
+	if (!CreateMaterials() || (GhostTarget.Get() == Source && SocketTarget.Get() == Socket && MountPose.Equals(Pose, 0.1)))
+	{
+		return;
+	}
+	GhostTarget = Source;
+	SocketTarget = Socket;
+	MountPose = Pose;
+
+	// Yuva ancak takarken döner; silüet yuvaya değil sala bağlanır ki varacağı duruşu göstersin.
+	ClearAll();
+	USceneComponent* Deck = Source && Socket ? Socket->GetRootComponent()->GetAttachParent() : nullptr;
+	if (Deck)
+	{
+		AddGhost(*Source, *Deck, Pose);
+	}
+}
+
+void ARaftGuide::SetTargets(ARaftModule* GlowModule, const ARaftModule* GhostSource, ARaftSocket* GhostSocket)
+{
+	if (!CreateMaterials())
+	{
+		return;
 	}
 
 	const bool bChanged = GlowTarget.Get() != GlowModule || GhostTarget.Get() != GhostSource || SocketTarget.Get() != GhostSocket;

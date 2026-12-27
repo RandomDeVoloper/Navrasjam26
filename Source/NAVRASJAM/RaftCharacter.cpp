@@ -13,6 +13,7 @@
 #include "EngineUtils.h"
 #include "EnhancedInputComponent.h"
 #include "EnhancedInputSubsystems.h"
+#include "FloatingDock.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "GameFramework/PlayerController.h"
 #include "GameFramework/SpringArmComponent.h"
@@ -25,6 +26,7 @@
 #include "RaftCheckpoint.h"
 #include "RaftDashHUD.h"
 #include "RaftHUD.h"
+#include "RaftHarpoon.h"
 #include "RaftModules.h"
 #include "RaftSettings.h"
 #include "UObject/ConstructorHelpers.h"
@@ -59,6 +61,12 @@ namespace
 	constexpr double MotionStep = 32.0;
 	constexpr double MaxStep = 45.0;
 	constexpr double SpotRadius = 4.0;
+
+	// Ayaklar iskelenin üstünden bu kadar aşağıdaysa oyuncu içine gömülmüştür (cm).
+	constexpr double DockSink = 25.0;
+
+	// Durulan yerin çevresinde bu kadar basacak yer olmalı (cm).
+	constexpr double FootRoom = 28.0;
 
 	// Yerine yürürken engele takılırsa bu kadar sonra olduğu yerden uzanır (sn).
 	constexpr float MaxWalkTime = 2.f;
@@ -220,6 +228,9 @@ void ARaftCharacter::BeginPlay()
 	Arms->CopyMesh(*GetMesh());
 	GetMesh()->RegisterOnBoneTransformsFinalizedDelegate(FOnBoneTransformsFinalizedMultiCast::FDelegate::CreateUObject(this, &ARaftCharacter::UpdateArms));
 
+	Harpoon = GetWorld()->SpawnActor<ARaftHarpoon>();
+	Harpoon->SetHolder(*this);
+
 	ViewAlpha = bFirstPerson ? 1.f : 0.f;
 	ApplyMovementMode();
 	UpdateView(0.f);
@@ -256,7 +267,12 @@ void ARaftCharacter::SetupPlayerInputComponent(UInputComponent* PlayerInputCompo
 	PlayerInputComponent->BindKey(InteractKey, IE_Pressed, this, &ARaftCharacter::Interact);
 	PlayerInputComponent->BindKey(RemoveKey, IE_Pressed, this, &ARaftCharacter::RemoveModule);
 	PlayerInputComponent->BindKey(InstallKey, IE_Pressed, this, &ARaftCharacter::InstallModule);
+	PlayerInputComponent->BindKey(TurnRightKey, IE_Pressed, this, &ARaftCharacter::TurnMountRight);
+	PlayerInputComponent->BindKey(TurnLeftKey, IE_Pressed, this, &ARaftCharacter::TurnMountLeft);
 	PlayerInputComponent->BindKey(BrakeKey, IE_Pressed, this, &ARaftCharacter::ToggleBrake);
+	PlayerInputComponent->BindKey(PullKey, IE_Pressed, this, &ARaftCharacter::PressPull);
+	PlayerInputComponent->BindKey(PullKey, IE_Released, this, &ARaftCharacter::ReleasePull);
+	PlayerInputComponent->BindKey(CatchKey, IE_Pressed, this, &ARaftCharacter::PressCatch);
 
 	if (UEnhancedInputComponent* Input = Cast<UEnhancedInputComponent>(PlayerInputComponent))
 	{
@@ -309,9 +325,11 @@ void ARaftCharacter::ApplyMovementMode()
 	// modülü yerine götürürken de yan adımla gider. Kumandada yürümez ama ayar açık kalır: hareket bileşeni gövdeyi
 	// ve kamerayı ancak o zaman salla birlikte döndürür, yoksa sal döndükçe gövde geride kalır ve kollar bükülür.
 	const bool bFree = !IsHandling() && !IsAtControls();
-	GetCharacterMovement()->bOrientRotationToMovement = bFree ? !bFirstPerson : IsAtControls() || !(Handling == EHandling::Put && HandlingTime < 0.f);
+	const bool bRoping = Harpoon && Harpoon->IsRoping();
+	GetCharacterMovement()->bOrientRotationToMovement = bFree ? !bFirstPerson && !bRoping : IsAtControls() || !(Handling == EHandling::Put && HandlingTime < 0.f);
 	GetCharacterMovement()->bUseControllerDesiredRotation = bFree && bFirstPerson;
 	GetCharacterMovement()->RotationRate.Yaw = IsHandling() ? HandlingTurnRate : FreeTurnRate;
+	GetCharacterMovement()->bCanWalkOffLedges = !IsHandling(); // Yürüyen oyuncu değil; modülün başına geçerken suya basmasın.
 }
 
 void ARaftCharacter::Tick(float DeltaSeconds)
@@ -324,6 +342,12 @@ void ARaftCharacter::Tick(float DeltaSeconds)
 	UpdateControls(DeltaSeconds);
 	UpdateHandling(DeltaSeconds);
 	UpdateEye(DeltaSeconds);
+	FaceRope(DeltaSeconds);
+
+	if (TurnedSocket.IsValid() && !IsHandling() && (Carried != TurnedModule || FindMountSocket() != TurnedSocket.Get()))
+	{
+		TurnedSocket.Reset();
+	}
 
 	if (PendingGive.IsValid() && (!Carried.IsValid() || FindSocketInReach() != PendingGive.Get()))
 	{
@@ -339,6 +363,7 @@ void ARaftCharacter::Tick(float DeltaSeconds)
 		GetWorld()->GetSubsystem<URaftCheckpoint>()->Restore();
 	}
 
+	KeepOnDock();
 	if (Raft.IsValid())
 	{
 		const FVector Deck = Raft->GetDeckLocation();
@@ -357,6 +382,8 @@ void ARaftCharacter::UpdateView(float DeltaSeconds)
 
 	CameraBoom->TargetArmLength = FMath::Lerp(ThirdPersonDistance, 0.f, Blend);
 	CameraBoom->SetRelativeLocation(FVector(0.0, 0.0, EyeHeight) + EyeShift * Blend);
+	AimView = FMath::FInterpConstantTo(AimView, CanUseHarpoon() ? 1.f : 0.f, DeltaSeconds, 1.f / HoldViewTime);
+	CameraBoom->SocketOffset = (CarryViewOffset * FMath::SmoothStep(0.f, 1.f, HoldView) + AimViewOffset * FMath::SmoothStep(0.f, 1.f, AimView)) * (1.f - Blend);
 
 	if (const APlayerController* PlayerController = Cast<APlayerController>(GetController()))
 	{
@@ -383,6 +410,8 @@ void ARaftCharacter::UpdateTurnView(float DeltaSeconds)
 	// Hareket bileşeni kamerayı salla birebir döndürür; o zaman sal ekranda hiç dönmüyormuş gibi durur.
 	// Dönüş hızıyla orantılı geride kalınca salın burnu önce savrulur, kamera arkasından yetişir.
 	const bool bDriving = IsAtControls();
+	const bool bAtHelm = bDriving && Controls->IsA<ARaftRudder>();
+	const double FrontYaw = Raft->GetActorRotation().Yaw + (bAtHelm ? Raft->GetHelmYaw() : 0.0);
 	const float TurnRate = FMath::RadiansToDegrees(Raft->GetBody()->GetPhysicsAngularVelocityInRadians().Z);
 	const bool bSway = URaftSettings::Get().bCameraSway;
 	const float SwingTarget = bDriving && bSway ? FMath::Clamp(-TurnRate * TurnLag, -MaxTurnSwing, MaxTurnSwing) : 0.f;
@@ -391,17 +420,17 @@ void ARaftCharacter::UpdateTurnView(float DeltaSeconds)
 
 	FRotator View = ViewController->GetControlRotation();
 	View.Yaw += TurnSwing - LastSwing;
-	if (bDriving && Controls->IsA<ARaftRudder>())
+	if (bAtHelm)
 	{
 		// Sınır dümene geçerken yavaşça daralır, arkasına bakarken geçen oyuncunun görüşü sıçramaz.
 		const float Limit = FMath::Lerp(180.f, HelmLookLimit, FMath::SmoothStep(0.f, ControlSlide, ControlTime));
-		const float Off = FRotator::NormalizeAxis(View.Yaw - TurnSwing - Raft->GetActorRotation().Yaw);
+		const float Off = FRotator::NormalizeAxis(View.Yaw - TurnSwing - FrontYaw);
 		View.Yaw += FMath::Clamp(Off, -Limit, Limit) - Off;
 	}
-	// Sal yan giderken bakış burna çekilmez, oyuncu gittiği yöne bakabilsin.
-	if (bDriving && Raft->GetHeadingYaw() == 0.0 && GetWorld()->GetTimeSeconds() - LastLookTime > RecenterDelay)
+	// Bakış öne ancak sal da o yana gidiyorsa çekilir; yan giderken oyuncu gittiği yöne bakabilsin.
+	if (bDriving && (bAtHelm ? Raft->GetStickYaw() : Raft->GetHeadingYaw()) == 0.0 && GetWorld()->GetTimeSeconds() - LastLookTime > RecenterDelay)
 	{
-		const float Off = FRotator::NormalizeAxis(View.Yaw - TurnSwing - Raft->GetActorRotation().Yaw);
+		const float Off = FRotator::NormalizeAxis(View.Yaw - TurnSwing - FrontYaw);
 		View.Yaw -= Off * (1.f - FMath::Exp(-RecenterRate * DeltaSeconds));
 		if (bFirstPerson)
 		{
@@ -489,6 +518,10 @@ FRaftPromptInfo ARaftCharacter::GetPromptInfo() const
 		}
 		else if (Socket)
 		{
+			if (Socket->GetRaft() && Socket->GetRaft()->GetMountSides(Socket->GetRest(), *Carried).Num() > 1)
+			{
+				Info.Entries.Add({ TEXT("Tekerlek"), TEXT("Yönünü çevir") });
+			}
 			Add(InstallKey, !Socket->LocksModule() ? GetMountText(*Socket) : PendingGive == Socket ? TEXT("Onayla") : Name + TEXT(" ver"));
 			if (Socket->LocksModule())
 			{
@@ -516,6 +549,7 @@ FRaftPromptInfo ARaftCharacter::GetPromptInfo() const
 	const ARaftModule* Module = FindModuleInReach();
 	if (!Module)
 	{
+		Info.Entries = GetHarpoonHints();
 		return Info;
 	}
 	if (!Module->IsInstalled())
@@ -573,6 +607,10 @@ FString ARaftCharacter::GetPrompt() const
 		{
 			const FString Action = !Socket->LocksModule() ? GetMountText(*Socket) : PendingGive == Socket ? FString(TEXT("Onayla")) : Name + TEXT(" ver");
 			Prompt = Socket->Accepts(Carried.Get()) ? Key(InstallKey, Action) : Name + TEXT(" bu yuvaya uymaz      ");
+			if (Socket->GetRaft() && Socket->GetRaft()->GetMountSides(Socket->GetRest(), *Carried).Num() > 1)
+			{
+				Prompt += TEXT("Tekerlek  Yönünü çevir      ");
+			}
 		}
 		FTransform Place;
 		USceneComponent* Ground = nullptr;
@@ -582,7 +620,12 @@ FString ARaftCharacter::GetPrompt() const
 	const ARaftModule* Module = FindModuleInReach();
 	if (!Module)
 	{
-		return FString();
+		FString Hints;
+		for (const FRaftPromptEntry& Hint : GetHarpoonHints())
+		{
+			Hints += Hint.Key + TEXT("  ") + Hint.Action + TEXT("      ");
+		}
+		return Hints.TrimEnd();
 	}
 	if (!Module->IsInstalled())
 	{
@@ -826,12 +869,14 @@ bool ARaftCharacter::Release(ARaftModule& Module)
 		{
 			return false;
 		}
-		if (Socket->GetRaft() && Module.IsA<ARaftMotor>())
+		const AOceanDriftPlank* Under = Socket->GetRaft();
+		const bool bMotor = Module.IsA<ARaftMotor>();
+		if (Under && (bMotor || (Module.IsA<ARaftRudder>() && Under->FindModule<ARaftMotor>())))
 		{
 			// Yuva daha dönüyor olabilir; tuşlar varacağı yöne göre söylenir.
 			const double Yaw = Socket->GetPose().Rotator().Yaw;
-			Notify(Yaw < -45.0 && Yaw > -135.0 ? TEXT("Motor sağda: A ileri, D geri") : FMath::Abs(Yaw) > 135.0 ? TEXT("Motor burunda: S ileri, W geri")
-				: Yaw > 45.0 ? TEXT("Motor solda: D ileri, A geri") : TEXT("Motor kıçta: W ileri, S geri"));
+			const FString Keys = AOceanDriftPlank::GetThrottleKeysAt(bMotor ? Yaw - Under->GetHelmYaw() : Under->GetHeadingYaw() - Yaw);
+			Notify(FString::Printf(TEXT("%s takıldı: %s ileri, %s geri"), *Module.GetModuleName(), *Keys.Left(1), *Keys.Right(1)));
 		}
 	}
 	else
@@ -854,20 +899,27 @@ void ARaftCharacter::ChooseSide()
 	const FRaftLift& Lift = GetLift();
 	const FVector Here = GetActorLocation();
 	double Best = TNumericLimits<double>::Max();
-	for (const float Turn : Lift.Turns)
+	const auto Try = [this, &Here, &Best](double Turn)
 	{
 		double Yaw = 0.0;
 		const FVector Spot = GetStandSpot(Turn, Yaw);
-		FCollisionQueryParams Params(NAME_None, /*bTraceComplex=*/false, this);
-		Params.AddIgnoredActor(Handled.Get());
-		FHitResult Floor;
-		const bool bFloor = GetWorld()->LineTraceSingleByChannel(Floor, Spot, Spot - FVector(0.0, 0.0, CapsuleHalfHeight + 40.0), ECC_Pawn, Params)
-			&& Floor.GetActor() && !Floor.GetActor()->IsA<ARaftModule>();
 		const double Distance = FVector::Dist2D(Spot, Here);
-		if (bFloor && Distance < Best)
+		if (Distance < Best && IsSolidGround(Spot))
 		{
 			Best = Distance;
 			HandledTurn = Turn;
+		}
+	};
+	for (const float Turn : Lift.Turns)
+	{
+		Try(Turn);
+	}
+	// Dar iskelede modülün asıl yanı suya denk gelebilir: oyuncu düşmesin diye basılacak en yakın yan seçilir.
+	if (Best == TNumericLimits<double>::Max() && !Lift.Turns.IsEmpty())
+	{
+		for (double Turn = 0.0; Turn < 360.0; Turn += 30.0)
+		{
+			Try(Turn);
 		}
 	}
 
@@ -880,6 +932,23 @@ void ARaftCharacter::ChooseSide()
 		const double Ahead = MotionPlace.TransformPosition(Lift.GripPoint).ToOrientationRotator().Yaw;
 		HandledTurn = To.SizeSquared2D() > 1.0 ? FRotator::NormalizeAxis(To.ToOrientationRotator().Yaw - Ahead - Yaw) : 0.0;
 	}
+}
+
+bool ARaftCharacter::IsSolidGround(const FVector& Spot) const
+{
+	FCollisionQueryParams Params(NAME_None, /*bTraceComplex=*/false, this);
+	Params.AddIgnoredActor(Handled.Get());
+	for (const FVector& Side : { FVector::ZeroVector, FVector::ForwardVector, FVector::BackwardVector, FVector::RightVector, FVector::LeftVector })
+	{
+		const FVector Start = Spot + Side * FootRoom;
+		FHitResult Floor;
+		if (!GetWorld()->LineTraceSingleByChannel(Floor, Start, Start - FVector(0.0, 0.0, CapsuleHalfHeight + 40.0), ECC_Pawn, Params)
+			|| !Floor.GetActor() || Floor.GetActor()->IsA<ARaftModule>())
+		{
+			return false;
+		}
+	}
+	return true;
 }
 
 FVector ARaftCharacter::GetStandSpot(double Turn, double& OutYaw) const
@@ -977,6 +1046,15 @@ FRaftHandOver ARaftCharacter::GetHandOver() const
 				Result.Handles[Side].Place = Result.Handles[Side].Place.GetRelativeTransform(Body);
 			}
 		}
+		else if (Harpoon && Harpoon->IsRoping())
+		{
+			Result.bRope = true;
+			Harpoon->GetHands(Result.RopeHands[0], Result.RopeHands[1]);
+			for (FVector& Hand : Result.RopeHands)
+			{
+				Hand = Body.InverseTransformPosition(Hand);
+			}
+		}
 		return Result;
 	}
 	Result.bActive = true;
@@ -1070,25 +1148,87 @@ void ARaftCharacter::InstallModule()
 		PendingGive = Socket;
 		return;
 	}
-	Socket->Prepare(*Carried, GetMountToward());
+	Socket->Prepare(*Carried, GetMountToward(*Socket));
 	StartHandling(EHandling::Put, *Carried, Socket->GetRootComponent(), FTransform(FVector(0.0, 0.0, ARaftSocket::Height)) * Socket->GetActorTransform(), /*bAtSocket=*/true);
 }
 
-FVector ARaftCharacter::GetMountToward() const
+ARaftSocket* ARaftCharacter::FindMountSocket() const
 {
-	return Raft.IsValid() ? FRotator(0.0, GetControlRotation().Yaw - Raft->GetActorRotation().Yaw, 0.0).Vector() : FVector::BackwardVector;
+	ARaftSocket* Socket = Carried.IsValid() ? FindSocketInReach() : nullptr;
+	return Socket && Socket->GetRaft() && !Socket->GetModule() && Socket->Accepts(Carried.Get()) ? Socket : nullptr;
+}
+
+FVector ARaftCharacter::GetMountToward(const ARaftSocket& Socket) const
+{
+	if (TurnedSocket == &Socket && TurnedModule == Carried)
+	{
+		return TurnedToward;
+	}
+	if (!Carried->IsA<ARaftMotor>() || !Raft.IsValid())
+	{
+		return Carried->GetToward();
+	}
+	return FRotator(0.0, GetControlRotation().Yaw - Raft->GetActorRotation().Yaw, 0.0).Vector();
+}
+
+ARaftSocket* ARaftCharacter::GetMountPreview(FTransform& Pose) const
+{
+	ARaftSocket* Socket = IsHandling() ? nullptr : FindMountSocket();
+	if (Socket)
+	{
+		Pose = Socket->GetRaft()->GetSocketPose(Socket->GetRest(), *Carried, GetMountToward(*Socket));
+	}
+	return Socket;
+}
+
+void ARaftCharacter::TurnMount(int32 Direction)
+{
+	const ARaftSocket* Socket = IsHandling() ? nullptr : FindMountSocket();
+	if (!Socket)
+	{
+		return;
+	}
+	const TArray<FVector> Sides = Socket->GetRaft()->GetMountSides(Socket->GetRest(), *Carried);
+	if (Sides.Num() < 2)
+	{
+		if (Sides.Num() == 1)
+		{
+			Notify(Carried->GetModuleName() + TEXT(" burada yalnız bu kenara takılır, köşeyi dene"));
+		}
+		return;
+	}
+	const FVector Toward = GetMountToward(*Socket);
+	int32 Current = 0;
+	for (int32 Index = 1; Index < Sides.Num(); ++Index)
+	{
+		Current = (Toward | Sides[Index]) > (Toward | Sides[Current]) ? Index : Current;
+	}
+	TurnedSocket = Socket;
+	TurnedModule = Carried.Get();
+	TurnedToward = Sides[(Current + Direction + Sides.Num()) % Sides.Num()];
 }
 
 FString ARaftCharacter::GetMountText(const ARaftSocket& Socket) const
 {
 	const FString Text = Carried->GetModuleName() + TEXT(" tak");
 	const AOceanDriftPlank* Under = Socket.GetRaft();
-	if (!Under || !Carried->IsA<ARaftMotor>())
+	const bool bMotor = Carried->IsA<ARaftMotor>();
+	if (!Under || !(bMotor || Carried->IsA<ARaftRudder>()))
 	{
 		return Text;
 	}
-	const double Yaw = Under->GetSocketPose(Socket.GetRest(), *Carried, GetMountToward()).Rotator().Yaw;
-	return Text + (Yaw < -45.0 && Yaw > -135.0 ? TEXT(" (sağ kenara)") : FMath::Abs(Yaw) > 135.0 ? TEXT(" (buruna)") : Yaw > 45.0 ? TEXT(" (sol kenara)") : TEXT(" (kıça)"));
+	const double Yaw = Under->GetSocketPose(Socket.GetRest(), *Carried, GetMountToward(Socket)).Rotator().Yaw;
+	const bool bAcross = FMath::Abs(Yaw) > 135.0;
+	const bool bSide = !bAcross && FMath::Abs(Yaw) > 45.0;
+	const TCHAR* Side = bMotor
+		? (bAcross ? TEXT("burun") : !bSide ? TEXT("kıç") : Yaw < 0.0 ? TEXT("sağ kenar") : TEXT("sol kenar"))
+		: (bAcross ? TEXT("geriye bakar") : !bSide ? TEXT("öne bakar") : Yaw < 0.0 ? TEXT("sola bakar") : TEXT("sağa bakar"));
+	if (!bMotor && !Under->FindModule<ARaftMotor>())
+	{
+		return FString::Printf(TEXT("%s (%s)"), *Text, Side);
+	}
+	const double StickYaw = bMotor ? Yaw - Under->GetHelmYaw() : Under->GetHeadingYaw() - Yaw;
+	return FString::Printf(TEXT("%s (%s, %s ileri)"), *Text, Side, *AOceanDriftPlank::GetThrottleKeysAt(StickYaw).Left(1));
 }
 
 void ARaftCharacter::ToggleBrake()
@@ -1240,9 +1380,13 @@ void ARaftCharacter::UpdateArms()
 {
 	const USkeletalMeshComponent* Body = GetMesh();
 	const bool bOwnView = Body->bOwnerNoSee;
-	const FVector Offset = bOwnView ? Body->GetRelativeTransform().InverseTransformVector(HoldViewOffset) * FMath::SmoothStep(0.f, 1.f, HoldView) : FVector::ZeroVector;
+	if (const ARaftModule* Module = Carried.Get())
+	{
+		ViewShift = Module->GetGrip().ViewShift;
+	}
+	const FVector Offset = bOwnView ? Body->GetRelativeTransform().InverseTransformVector(HoldViewOffset + ViewShift) * FMath::SmoothStep(0.f, 1.f, HoldView) : FVector::ZeroVector;
 
-	Arms->SetVisibility(bOwnView && (Carried.IsValid() || Held.IsValid() || IsHandling()));
+	Arms->SetVisibility(bOwnView && (Carried.IsValid() || Held.IsValid() || IsHandling() || (Harpoon && Harpoon->IsRoping())));
 	if (Arms->IsVisible())
 	{
 		FTransform Eye = FollowCamera->GetComponentTransform().GetRelativeTransform(Body->GetComponentTransform());
@@ -1264,8 +1408,9 @@ void ARaftCharacter::DriveRaft(float DeltaSeconds)
 		return;
 	}
 
-	// Tuş salın gideceği yanı gösterir: motor sağdaysa sal sola gider, yani A ileri, D geri, W/S dümendir.
-	const FVector2D Stick = FVector2D(ControlInput.Y, ControlInput.X).GetRotated(-Raft->GetHeadingYaw());
+	// Tuş, dümencinin baktığı yöne göre salın gideceği yanı gösterir: dümen öne bakarken motor sağdaysa sal sola gider,
+	// yani A ileri, D geri, W/S dümendir.
+	const FVector2D Stick = FVector2D(ControlInput.Y, ControlInput.X).GetRotated(-Raft->GetStickYaw());
 	const double Gas = FMath::Abs(Stick.X) > 0.01 ? Stick.X : 0.0;
 	const double Steer = FMath::Abs(Stick.Y) > 0.01 ? Stick.Y : 0.0;
 
@@ -1293,10 +1438,89 @@ void ARaftCharacter::DriveRaft(float DeltaSeconds)
 	ControlInput = FVector2D::ZeroVector;
 }
 
+void ARaftCharacter::KeepOnDock()
+{
+	const UPrimitiveComponent* Base = GetCharacterMovement()->GetMovementBase();
+	if (Base && GetCharacterMovement()->IsMovingOnGround())
+	{
+		LastDock = Cast<AFloatingDock>(Base->GetOwner());
+		return;
+	}
+	const TOptional<double> Height = LastDock.IsValid() ? LastDock->GetHeightAboveDeck(GetActorLocation()) : TOptional<double>();
+	if (Height && *Height < CapsuleHalfHeight - DockSink)
+	{
+		GetCharacterMovement()->Velocity.Z = 0.0;
+		SetActorLocation(GetActorLocation() + FVector(0.0, 0.0, CapsuleHalfHeight + 3.0 - *Height), false, nullptr, ETeleportType::TeleportPhysics);
+	}
+}
+
+bool ARaftCharacter::CanUseHarpoon() const
+{
+	const APlayerController* PlayerController = Cast<APlayerController>(GetController());
+	const ARaftDashHUD* Hud = PlayerController ? PlayerController->GetHUD<ARaftDashHUD>() : nullptr;
+	return PlayerController && (!Hud || Hud->GetPhase() == ARaftDashHUD::EPhase::Playing) && !IsHandling() && !IsAtControls() && !Carried.IsValid();
+}
+
+void ARaftCharacter::UseHarpoon(bool bPull)
+{
+	if (Harpoon && CanUseHarpoon())
+	{
+		Harpoon->Throw(bPull);
+	}
+	else if (IsAtControls())
+	{
+		Notify(TEXT("Harpun için önce kumandayı bırak"));
+	}
+	else if (Carried.IsValid() && !IsHandling())
+	{
+		Notify(TEXT("Elin dolu, harpunu atamazsın"));
+	}
+}
+
+void ARaftCharacter::ReleasePull()
+{
+	if (Harpoon)
+	{
+		Harpoon->LetGo();
+	}
+}
+
+void ARaftCharacter::FaceRope(float DeltaSeconds)
+{
+	if (!Harpoon || !Harpoon->IsRoping() || bFirstPerson || IsHandling() || IsAtControls())
+	{
+		return;
+	}
+	const FRotator Goal(0.0, (Harpoon->GetRopeEnd() - GetActorLocation()).Rotation().Yaw, 0.0);
+	SetActorRotation(FMath::RInterpConstantTo(GetActorRotation(), Goal, DeltaSeconds, FreeTurnRate));
+}
+
+TArray<FRaftPromptEntry> ARaftCharacter::GetHarpoonHints() const
+{
+	const auto Name = [](const FKey& Key)
+	{
+		return Key == EKeys::RightMouseButton ? FString(TEXT("Sağ tık")) : Key == EKeys::LeftMouseButton ? FString(TEXT("Sol tık")) : Key.GetDisplayName().ToString();
+	};
+	TArray<FRaftPromptEntry> Hints;
+	if (Harpoon && CanUseHarpoon() && !Harpoon->HasPulled())
+	{
+		Hints.Add({ Name(PullKey), TEXT("Harpunla tutun, basılı tut") });
+	}
+	if (Harpoon && CanUseHarpoon() && !Harpoon->HasCaught())
+	{
+		Hints.Add({ Name(CatchKey), TEXT("Balık yakala") });
+	}
+	return Hints;
+}
+
 void ARaftCharacter::PlaceOnRaft()
 {
 	LeaveControls();
 	CancelHandling();
+	if (Harpoon)
+	{
+		Harpoon->PutAway();
+	}
 	GetCharacterMovement()->StopMovementImmediately();
 	SetBase(static_cast<FMovementBaseInterfaceData*>(nullptr)); // Yoksa salın ışınlandığı mesafe bir sonraki karede karaktere de uygulanır.
 	SetActorLocation(Raft->GetDeckLocation() + FVector(0.f, 0.f, CapsuleHalfHeight + 5.f), false, nullptr, ETeleportType::TeleportPhysics);

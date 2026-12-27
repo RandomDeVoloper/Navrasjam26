@@ -1,0 +1,9 @@
+Bu klasördeki kayıtlar BigSoundBank'ten (Joseph Sardin) alındı. Hepsi CC0 (kamu malı): ücretsiz, atıf zorunlu değil.
+Alındığı tarih: 27 Aralık 2026. Mono, 48 kHz, 16 bit'e çevrildi.
+
+savurma.wav      https://bigsoundbank.com/whoosh-4-s1796.html
+ip_bosalma.wav   https://bigsoundbank.com/sliding-rope-1-s1818.html
+ip_kayma.wav     https://bigsoundbank.com/sliding-rope-6-s1823.html
+cekic_beton.wav  https://bigsoundbank.com/hammer-fall-on-concrete-s1108.html
+tas_dusme.wav    https://bigsoundbank.com/fall-of-stone-s1022.html  (6,9-9,9 sn arası)
+suya_dusme.wav   https://bigsoundbank.com/splash-small-1-s1529.html

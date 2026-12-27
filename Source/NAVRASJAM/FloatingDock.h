@@ -19,6 +19,9 @@ public:
 	virtual void OnConstruction(const FTransform& Transform) override;
 	virtual void Tick(float DeltaSeconds) override;
 
+	/** Bu nokta iskelenin üstünde ya da altındaysa üst yüzeye göre yüksekliğini (cm) verir; yanındaysa boştur. */
+	TOptional<double> GetHeightAboveDeck(const FVector& Location) const;
+
 protected:
 	virtual void BeginPlay() override;
 

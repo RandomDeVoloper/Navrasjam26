@@ -37,6 +37,12 @@ void AFloatingDock::OnConstruction(const FTransform& Transform)
 	}
 }
 
+TOptional<double> AFloatingDock::GetHeightAboveDeck(const FVector& Location) const
+{
+	const FVector Local = GetActorTransform().InverseTransformPositionNoScale(Location);
+	return FMath::Abs(Local.X) < Size.X * 0.5 && FMath::Abs(Local.Y) < Size.Y * 0.5 ? TOptional<double>(Local.Z) : TOptional<double>();
+}
+
 void AFloatingDock::BeginPlay()
 {
 	Super::BeginPlay();

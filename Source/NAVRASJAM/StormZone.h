@@ -49,6 +49,19 @@ protected:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Fırtına")
 	TObjectPtr<UAudioComponent> Wind;
 
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Fırtına")
+	TObjectPtr<UAudioComponent> Downpour;
+
+	/** Tam güçte ses düzeyleri. Rüzgâr kaydı kısık olduğu için 1'in üstündedir. */
+	UPROPERTY(EditAnywhere, Category = "Fırtına", meta = (ClampMin = "0", ClampMax = "4"))
+	float WindVolume = 2.5f;
+
+	UPROPERTY(EditAnywhere, Category = "Fırtına", meta = (ClampMin = "0", ClampMax = "4"))
+	float DownpourVolume = 0.7f;
+
+	UPROPERTY(EditAnywhere, Category = "Fırtına", meta = (ClampMin = "0", ClampMax = "4"))
+	float ThunderVolume = 1.f;
+
 	/** Alanın ortasından kenarlarına uzaklık (cm). */
 	UPROPERTY(EditAnywhere, Category = "Fırtına", meta = (ClampMin = "100"))
 	FVector2D HalfSize = FVector2D(11250.0, 6000.0);
@@ -69,9 +82,9 @@ protected:
 	UPROPERTY(EditAnywhere, Category = "Fırtına", meta = (ClampMin = "2"))
 	FVector2D BoltInterval = FVector2D(6.0, 14.0);
 
-	/** Boşsa gök sessiz çakar. Çakıştan sonra uzaklığa göre gecikir. */
+	/** Her çakışta biri seçilir; ses uzaklığa göre gecikir. Boşsa gök sessiz çakar. */
 	UPROPERTY(EditAnywhere, Category = "Fırtına")
-	TObjectPtr<USoundBase> Thunder;
+	TArray<TObjectPtr<USoundBase>> Thunders;
 
 private:
 	/** Yağmuru kameranın çevresinde tutar. */

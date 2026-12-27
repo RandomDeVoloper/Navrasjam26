@@ -20,6 +20,10 @@ namespace
 	// El kulptan kulpa geçerken parmakların ne kadar açıldığı.
 	constexpr float OpenHand = 0.6f;
 
+	// İpi tutan parmakların boğum başına kıvrılması (derece) ve avucun ortasının bileğe uzaklığı (cm).
+	constexpr double FingerCurl = 48.0;
+	constexpr double PalmLength = 8.0;
+
 	// Bileğin dönüşünü ön kola yayan kemiklerin payı.
 	constexpr double WristTwist = 0.66;
 	constexpr double ForearmTwist = 0.33;
@@ -46,6 +50,8 @@ namespace
 		FRaftHandOver HandOver;
 		float Sway = 0.f;
 		float LegTurn = 0.f;
+		float RopeAlpha = 0.f;
+		FVector RopeHands[2];
 
 		virtual bool Evaluate(FPoseContext& Output) override
 		{
@@ -58,6 +64,10 @@ namespace
 			else if (HandOver.HoldAlpha > 0.f)
 			{
 				HoldHandles(Output.Pose);
+			}
+			else if (RopeAlpha > 0.f)
+			{
+				HoldRope(Output.Pose);
 			}
 			return true;
 		}
@@ -181,6 +191,48 @@ namespace
 			FCSPose<FCompactPose>::ConvertComponentPosesToLocalPosesSafe(Space, Pose);
 		}
 
+		/** İki el ipi tutar: bilek ön kolun doğrultusunda kalır, parmaklar kapanır. */
+		void HoldRope(FCompactPose& Pose) const
+		{
+			static const TCHAR* const Sides[] = {TEXT("_l"), TEXT("_r")};
+			static const TCHAR* const Fingers[] = {TEXT("index"), TEXT("middle"), TEXT("ring"), TEXT("pinky")};
+			for (const TCHAR* Side : Sides)
+			{
+				for (const TCHAR* Finger : Fingers)
+				{
+					for (int32 Joint = 1; Joint <= 3; ++Joint)
+					{
+						const FCompactPoseBoneIndex Bone = Find(Pose, *FString::Printf(TEXT("%s_0%d"), Finger, Joint), Side);
+						if (Bone != INDEX_NONE)
+						{
+							Pose[Bone].SetRotation(Pose[Bone].GetRotation() * FQuat(FVector::UpVector, FMath::DegreesToRadians(FingerCurl * RopeAlpha)));
+						}
+					}
+				}
+			}
+			FCSPose<FCompactPose> Space;
+			Space.InitPose(Pose);
+			for (int32 Side = 0; Side < 2; ++Side)
+			{
+				const FCompactPoseBoneIndex Lower = Find(Pose, TEXT("lowerarm"), Sides[Side]);
+				const FCompactPoseBoneIndex Hand = Find(Pose, TEXT("hand"), Sides[Side]);
+				if (Lower == INDEX_NONE || Hand == INDEX_NONE)
+				{
+					continue;
+				}
+				// İp avucun içinden geçsin diye bilek ipin gerisinde durur.
+				const FVector Shoulder = Space.GetComponentSpaceTransform(Find(Pose, TEXT("upperarm"), Sides[Side])).GetLocation();
+				const FVector Wrist = RopeHands[Side] - (RopeHands[Side] - Shoulder).GetSafeNormal() * PalmLength;
+				const FQuat Before = Space.GetComponentSpaceTransform(Lower).GetRotation();
+				const FQuat Relative = Before.Inverse() * Space.GetComponentSpaceTransform(Hand).GetRotation();
+				ReachFor(Pose, Space, Sides[Side], FTransform(Space.GetComponentSpaceTransform(Hand).GetRotation(), Wrist), RopeAlpha, /*bFade=*/false);
+				FTransform Placed = Space.GetComponentSpaceTransform(Hand);
+				Placed.SetRotation(Space.GetComponentSpaceTransform(Lower).GetRotation() * Relative);
+				Space.SetComponentSpaceTransform(Hand, Placed);
+			}
+			FCSPose<FCompactPose>::ConvertComponentPosesToLocalPosesSafe(Space, Pose);
+		}
+
 		/** Eli Target'a götürür. bFade: çok uzaktaki hedefe uzanmaz. */
 		void ReachFor(const FCompactPose& Pose, FCSPose<FCompactPose>& Space, const TCHAR* Side, const FTransform& Target, double Reach, bool bFade) const
 		{
@@ -257,6 +309,15 @@ void URaftAnimInstance::NativeUpdateAnimation(float DeltaSeconds)
 
 	FRaftAnimProxy& Proxy = GetProxyOnGameThread<FRaftAnimProxy>();
 	Proxy.HandOver = Player ? Player->GetHandOver() : FRaftHandOver();
+	if (Proxy.HandOver.bRope)
+	{
+		RopeHands[0] = Proxy.HandOver.RopeHands[0];
+		RopeHands[1] = Proxy.HandOver.RopeHands[1];
+	}
+	RopeAlpha = FMath::FInterpConstantTo(RopeAlpha, Proxy.HandOver.bRope ? 1.f : 0.f, DeltaSeconds, 7.f);
+	Proxy.RopeAlpha = RopeAlpha;
+	Proxy.RopeHands[0] = RopeHands[0];
+	Proxy.RopeHands[1] = RopeHands[1];
 	Proxy.Sway = Sway;
 	Proxy.LegTurn = LegTurn;
 }

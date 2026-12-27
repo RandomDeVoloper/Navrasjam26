@@ -1,10 +1,12 @@
 #include "RaftGateProp.h"
 
+#include "Components/AudioComponent.h"
 #include "Components/PointLightComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/MaterialInterface.h"
+#include "RaftAudio.h"
 #include "RaftGate.h"
 #include "UObject/ConstructorHelpers.h"
 
@@ -51,6 +53,8 @@ ARaftGateProp::ARaftGateProp()
 	Light->SetIntensityUnits(ELightUnits::Candelas);
 	Light->SetLightColor(FLinearColor(0.1f, 0.8f, 1.f));
 	Light->SetCastShadows(false);
+
+	Hum = RaftAudio::AddSound(*this, Part, TEXT("Hum"), TEXT("SW_Jenerator_Dongu"));
 }
 
 void ARaftGateProp::OnConstruction(const FTransform& Transform)
@@ -116,6 +120,10 @@ void ARaftGateProp::Apply(float Alpha)
 	if (bGlow)
 	{
 		Light->SetIntensity(LightIntensity * Smooth);
+		if (HasActorBegunPlay())
+		{
+			RaftAudio::Loop(*Hum, HumVolume * Smooth);
+		}
 		for (int32 Index = 0; Index < GlowMaterials.Num(); ++Index)
 		{
 			GlowMaterials[Index]->SetScalarParameterValue(GlowParameter, GlowStrengths[Index] * Smooth);

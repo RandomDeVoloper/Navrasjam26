@@ -8,6 +8,7 @@
 #include "Engine/StaticMesh.h"
 #include "Kismet/GameplayStatics.h"
 #include "Materials/MaterialInterface.h"
+#include "RaftAudio.h"
 #include "Sound/SoundBase.h"
 #include "UObject/ConstructorHelpers.h"
 
@@ -90,6 +91,17 @@ AStormZone::AStormZone()
 	Wind->SetSound(WindSound.Object);
 	Wind->bAutoActivate = false;
 	Wind->bAllowSpatialization = false;
+
+	Downpour = RaftAudio::AddSound(*this, GetRootComponent(), TEXT("Downpour"), TEXT("SW_Yagmur_Dongu"));
+	Downpour->AttenuationSettings = nullptr;
+	Downpour->bAllowSpatialization = false;
+	for (const TCHAR* Name : { TEXT("SW_Gok_1"), TEXT("SW_Gok_2"), TEXT("SW_Gok_3") })
+	{
+		if (USoundBase* Sound = RaftAudio::Load(Name))
+		{
+			Thunders.Add(Sound);
+		}
+	}
 }
 
 void AStormZone::OnConstruction(const FTransform& Transform)
@@ -149,18 +161,8 @@ void AStormZone::Tick(float DeltaSeconds)
 	Darkness->BlendWeight = Strength;
 	Darkness->Settings.ColorGain = FVector4(Shade.R * Gain, Shade.G * Gain, Shade.B * Gain, 1.0);
 
-	if (Strength > 0.f)
-	{
-		if (!Wind->IsPlaying())
-		{
-			Wind->Play();
-		}
-		Wind->SetVolumeMultiplier(Strength);
-	}
-	else if (Wind->IsPlaying())
-	{
-		Wind->Stop();
-	}
+	RaftAudio::Loop(*Wind, Strength * WindVolume);
+	RaftAudio::Loop(*Downpour, Strength * DownpourVolume);
 }
 
 void AStormZone::UpdateRain(const FVector& Eye, float DeltaSeconds)
@@ -198,9 +200,9 @@ void AStormZone::UpdateBolt(const FVector& Eye, double ViewYaw, float DeltaSecon
 	if (ThunderDelay >= 0.f)
 	{
 		ThunderDelay -= DeltaSeconds;
-		if (ThunderDelay < 0.f && Thunder)
+		if (ThunderDelay < 0.f && !Thunders.IsEmpty())
 		{
-			UGameplayStatics::PlaySound2D(this, Thunder, Strength, FMath::FRandRange(0.9f, 1.1f));
+			UGameplayStatics::PlaySound2D(this, Thunders[FMath::RandHelper(Thunders.Num())], Strength * ThunderVolume, FMath::FRandRange(0.88f, 1.08f));
 		}
 	}
 }

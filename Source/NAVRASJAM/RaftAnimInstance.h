@@ -39,6 +39,10 @@ struct FRaftHandOver
 	float Lean = 0.f;
 
 	bool bActive = false;
+
+	/** Eller harpunun ipini mi tutuyor, sol ve sağ elin yeri (karakter mesh'inin uzayında). */
+	bool bRope = false;
+	FVector RopeHands[2] = { FVector::ZeroVector, FVector::ZeroVector };
 };
 
 /** ABP_Mira'nın üst sınıfı. Oyun durumunu animasyon grafiğinin okuyacağı değerlere çevirir, elleri modüle oturtur. */
@@ -71,4 +75,8 @@ private:
 
 	/** Yan adımda bacakların gövdeye göre dönüşü (derece). */
 	float LegTurn = 0.f;
+
+	/** Ellerin ipe uzanma ağırlığı ve bırakırken son yerleri. */
+	float RopeAlpha = 0.f;
+	FVector RopeHands[2] = { FVector::ZeroVector, FVector::ZeroVector };
 };

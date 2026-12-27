@@ -61,14 +61,27 @@ public:
 	/** Gidiş yönünün sağı, dünya, yatay. */
 	FVector GetHeadingRight() const;
 
-	/** Gaz ve dümen tuşları gidiş yönüne göre: "W/S", motor sağdaysa "A/D". İlk harf ileri / sola. */
-	FString GetThrottleKeys() const;
+	/**
+	 * Gidiş yönünün dümencinin baktığı yöne göre açısı (derece). Gaz ve dümen tuşları buna göre döner:
+	 * motor sağdayken dümen öne bakıyorsa A ileridir, dümen de sola çevrilirse W ileri olur. Dümen yoksa burun esas alınır.
+	 */
+	double GetStickYaw() const;
+
+	/** Takılı dümenin baktığı yön, burna göre (derece). Dümen yoksa 0. */
+	double GetHelmYaw() const { return HelmYaw; }
+
+	/** Gaz ve dümen tuşları: "W/S", motor sağdaysa "A/D". İlk harf ileri / sola. */
+	FString GetThrottleKeys() const { return GetThrottleKeysAt(GetStickYaw()); }
 	FString GetSteerKeys() const;
+	static FString GetThrottleKeysAt(double StickYaw);
 
 	/**
-	 * Bu modül takılınca yuvanın salda duracağı yer. Motorun pervanesi kenardan sarksın diye yuva kenara kayar ve döner;
-	 * köşede Toward'a (sal uzayında yön) en yakın kenar seçilir. Dümen hep burna bakar. Ötekilerde yuva yerinde kalır.
+	 * Modülün bu yuvada bakabileceği yönler, sal uzayında ve saat yönünde. Motorda pervanenin sarkacağı kenarlar,
+	 * dümende dümencinin bakacağı dört yön. Yönü seçilmeyen modülde boştur.
 	 */
+	TArray<FVector> GetMountSides(const FTransform& Home, const ARaftModule& Module) const;
+
+	/** Bu modül takılınca yuvanın salda duracağı yer. Toward'a en yakın yön seçilir; motorda yuva kenara kayar. */
 	FTransform GetSocketPose(const FTransform& Home, const ARaftModule& Module, const FVector& Toward) const;
 
 	/** Suya göre ileri hız (cm/sn), geri giderken eksi. Akıntıyla sürüklenmek hız sayılmaz. */
@@ -218,7 +231,10 @@ private:
 	/** Takılı modülleri bulur ve çalıştırır. */
 	void DriveModules(float DeltaSeconds);
 
-	/** Gidiş yönünü motorun yerinden bulur, dümen kanadını motorun kenarına taşır. */
+	/** Dümeni ya da motoru verilmiş sal burnunu yavaşça akıntının gittiği yöne çevirir: oyuncu gittiği yeri görür, bölümden ters çıkmaz. */
+	void AlignToCurrent();
+
+	/** Gidiş yönünü motorun, tuşların yönünü dümenin duruşundan bulur; dümen kanadını motorun kenarına taşır. */
 	void UpdateHeading();
 
 	/** Salı dönüşün içine yatırır. */
@@ -228,6 +244,7 @@ private:
 	TArray<TObjectPtr<ARaftModule>> Modules;
 
 	double HeadingYaw = 0.0;
+	double HelmYaw = 0.0;
 
 	/** Islaklık haritasını oluşturur ve malzemelere bağlar. */
 	void CreateWetMap();

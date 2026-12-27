@@ -92,6 +92,7 @@ void ARaftDashHUD::BeginPlay()
 	}
 
 	URaftSettings::Get().ApplyVolume(*GetWorld());
+	URaftSettings::Get().ChooseQuality();
 
 	Style = MakeShared<FRaftUIStyle>(Icons, Fonts);
 	Dash = SNew(SRaftDash).HUD(this).Style(Style);
@@ -103,6 +104,7 @@ void ARaftDashHUD::BeginPlay()
 	}
 
 	Guide = GetWorld()->SpawnActor<ARaftGuide>();
+	MountGuide = GetWorld()->SpawnActor<ARaftGuide>();
 
 	EnableInput(PlayerOwner);
 	if (InputComponent)
@@ -228,6 +230,13 @@ void ARaftDashHUD::HoldRaft() const
 
 void ARaftDashHUD::UpdateGuide()
 {
+	if (MountGuide.IsValid())
+	{
+		FTransform Pose;
+		const ARaftCharacter* Holder = GetPlayer();
+		ARaftSocket* Free = Holder ? Holder->GetMountPreview(Pose) : nullptr;
+		MountGuide->SetMount(Free ? Holder->GetCarriedModule() : nullptr, Free, Pose);
+	}
 	if (!Guide.IsValid())
 	{
 		return;

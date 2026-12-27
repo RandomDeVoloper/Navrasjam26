@@ -114,6 +114,9 @@ private:
 	TWeakObjectPtr<ACameraActor> MenuCamera;
 	TWeakObjectPtr<ARaftGuide> Guide;
 
+	/** Eldeki modülün takılacağı yeri ve yönü gösteren silüet. */
+	TWeakObjectPtr<ARaftGuide> MountGuide;
+
 	/** Salın tutulduğu yer. */
 	FVector Berth = FVector::ZeroVector;
 	double BerthYaw = 0.0;

@@ -4,6 +4,7 @@
 #include "GameFramework/Actor.h"
 #include "CurrentZone.generated.h"
 
+class AOceanDriftPlank;
 class ARaftGate;
 class UBoxComponent;
 class UInstancedStaticMeshComponent;
@@ -29,6 +30,9 @@ public:
 
 	/** Suyun bu noktadaki hızı (cm/sn). */
 	FVector GetFlow(const FVector& Location) const;
+
+	/** Akıntı kesik kesik mi akıyor? */
+	bool IsIntermittent() const { return CalmTime > 0.f; }
 
 protected:
 	virtual void BeginPlay() override;
@@ -63,7 +67,10 @@ protected:
 	UPROPERTY(EditAnywhere, Category = "Akıntı", meta = (ClampMin = "0", EditCondition = "Gate != nullptr"))
 	float OpenSpeed = 180.f;
 
-	/** 0'dan büyükse akıntı kesik kesik akar: FlowTime kadar akar, CalmTime kadar durur (sn). */
+	/**
+	 * 0'dan büyükse akıntı kesik kesik akar: FlowTime kadar akar, CalmTime kadar durur (sn).
+	 * Sal durgunken bölgeye girdiyse akıntı onun çıkmasını bekler, geçişin ortasında yakalamaz.
+	 */
 	UPROPERTY(EditAnywhere, Category = "Akıntı", meta = (ClampMin = "0"))
 	float CalmTime = 0.f;
 
@@ -85,9 +92,17 @@ private:
 
 	float GetSpeed() const;
 
+	/** Kesik akıntının saatini ilerletir. */
+	void UpdatePulse(float DeltaSeconds);
+
 	/** Kesik akıntının şu anki gücü, 0..1. Kesik değilse hep 1. */
 	double GetPulse() const;
 	void Respawn(FStreak& Streak) const;
+
+	/** Kesik akıntının döngüdeki yeri ve salın geçmesi için beklediği süre (sn). */
+	double PulseTime = 0.0;
+	float HeldTime = 0.f;
+	TWeakObjectPtr<AOceanDriftPlank> Raft;
 
 	TArray<FStreak> Streaks;
 	TWeakObjectPtr<const UWaterBodyComponent> Water;

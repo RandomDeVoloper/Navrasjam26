@@ -39,8 +39,9 @@ public:
 	virtual FCursorReply OnCursorQuery(const FGeometry& Geometry, const FPointerEvent& Event) const override;
 
 private:
-	enum class EPage : uint8 { Main, Controls, Settings };
-	enum class EItem : uint8 { Start, Resume, Checkpoint, Controls, Settings, MainMenu, Quit, Volume, LookSpeed, Sway, Quality, FullScreen, Back };
+	enum class EPage : uint8 { Main, Controls, Settings, Video };
+	enum class EItem : uint8 { Start, Resume, Checkpoint, Controls, Settings, MainMenu, Quit, Volume, LookSpeed, Sway,
+		Resolution, FullScreen, Quality, RenderScale, FrameLimit, VSync, Video, Back };
 
 	struct FItem
 	{
@@ -57,7 +58,12 @@ private:
 	/** Ayar satırını bir adım değiştirir. */
 	void Adjust(EItem Item, int32 Step);
 	bool IsSlider(EItem Item) const { return Item == EItem::Volume || Item == EItem::LookSpeed; }
-	bool IsSetting(EItem Item) const { return Item >= EItem::Volume && Item <= EItem::FullScreen; }
+	bool IsSetting(EItem Item) const { return Item >= EItem::Volume && Item <= EItem::VSync; }
+	bool IsVideo(EItem Item) const { return Item >= EItem::Resolution && Item <= EItem::VSync; }
+
+	/** Görüntü ayarını değiştirir. Ekran her basışta yanıp sönmesin diye değişiklik kısa bir süre sonra uygulanır. */
+	void AdjustVideo(EItem Item, int32 Step);
+	void ApplyVideo();
 
 	/** Kaydırıcının 0..1 konumu. */
 	float GetSlider(EItem Item) const;
@@ -89,6 +95,9 @@ private:
 	float PageAge = 0.f;
 	float SelectAge = 0.f;
 	float Time = 0.f;
+
+	/** Değişen görüntü ayarının uygulanmasına kalan süre (sn). Eksi: bekleyen yok. */
+	float VideoDelay = -1.f;
 
 	/** Başlığın gerginliği: 0 = dalgada, 1 = sıkı tutuluyor. */
 	float Grip = 0.f;

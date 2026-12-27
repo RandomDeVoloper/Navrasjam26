@@ -13,19 +13,23 @@ Aşağıdaki izometrik bölümler `BP_ThirdPersonCharacter` içindir, burada ge�
 | Giriş | Ne yapar |
 |---|---|
 | **W A S D** | Kameranın baktığı yöne göre yürür. |
-| Fare | Kamerayı çevirir. Dümende veya motorda fare 1,5 saniye durunca kamera salın önüne döner. |
+| Fare | Kamerayı çevirir. Dümende veya motorda fare 1,5 saniye durunca kamera öne döner; sal dümenciye göre yan ya da geri gidiyorsa dönmez. Dümende iki yana en çok 110° bakılır. |
 | **Space** | Zıplama. |
 | **C** | Üçüncü şahıs ↔ birinci şahıs. |
 | **E** | Dümene ya da motorun başına geçer, tekrar basınca bırakır. Fren kolunu çeker ve bırakır. |
 | **F** | Yakındaki modülü söker ya da yerden alır. Eli doluysa yere bırakır. |
 | **R** | Elindeki modülü yakındaki yuvaya takar. Kapı yuvasında ilk basış uyarı gösterir, ikincisi modülü verir. |
+| **Fare tekerleği** | Elindeki motoru ya da dümeni takmadan önce çevirir. Yuvadaki silüet varacağı duruşu gösterir. |
+| **Sağ tık** (basılı tut) | Harpunu atar, taşa, iskeleye ya da kapıya saplanınca tutunduğun yere çekilirsin. Saldayken salı çeker, kıyıdayken yalnız seni. |
+| **Sol tık** | Harpunla balık yakalar. |
 | **T** (basılı tut) | Son kayıt noktasına döner. |
+| **P** / **Esc** | Duraklatır. |
 
 Dümen veya motorun başındayken:
 
 | Giriş | Ne yapar |
 |---|---|
-| **W / S** | İleri ve geri gaz. Bırakınca kol olduğu yerde kalır. Boşta durur, ters yöne geçmek için tuşa yeniden basılır. |
+| **W / S** | İleri ve geri gaz (motor kıçta, dümen öne bakarken). Bırakınca kol olduğu yerde kalır. Boşta durur, ters yöne geçmek için tuşa yeniden basılır. |
 | **A / D** | Dümeni sola ve sağa çevirir, bırakınca ortaya döner. Yalnızca dümenin başında. Kamera dönüşe katılır, ufuk yatar, ekranın altındaki çubuk dümen açısını gösterir. |
 | **Left Shift** | Freni çeker ve bırakır. |
 
@@ -38,8 +42,40 @@ Modül yalnızca yuvasına takılıyken çalışır:
 | Fren | Salı neredeyse durdurur. | Yavaşlatılamaz; çekili fren de o anda bırakılır. |
 | Batarya | Salın ışığını ve ekrandaki akıntı okunu besler. | Işık ve ok kapanır. |
 
-Motor ve dümen yalnızca kendi yuvasına, fren ve batarya kendi yuvasına ya da boş yuvalara
-takılır. Yuvanın kabul ettiği tür, `RaftSocket` aktörünün `AcceptedModule` ayarıdır.
+Saldaki her boş yuvaya her modül takılır. `RaftSocket` aktörünün `AcceptedModule` ayarı salda modülün asıl
+yerini, kapıda ise kabul edilen tek türü belirtir.
+
+Motorun pervanesi suya sarktığı için kenar yuvasında tek, köşede iki yöne takılır; sal motorun karşısına gider.
+Dümen dört yöne döner. Tuşlar dümencinin baktığı yöne göredir:
+
+| Motor | Dümen öne bakarken ileri | Dümen gidiş yönüne çevrilince |
+|---|---|---|
+| Kıçta | **W** | **W** |
+| Sağda | **A** | **W** |
+| Solda | **D** | **W** |
+| Burunda | **S** | **W** |
+
+### Harpun
+
+Baştan sırttadır; kumandadayken ve eli doluyken atılmaz. Menzili 25 m'dir. Nişangâh tutunacak yer varken halkaya döner,
+balığın üstündeyken mercan rengi olur. Kayıt noktasına dönünce harpun sırta geri gelir.
+
+- Salı çekiş zayıftır (suya göre en çok 1,2 m/sn): sakin suda salı yanaştırır, akıntıyı yenemez.
+- Tutulan balıklar sayılır ve bitiş ekranında yazar. Köpek balığı saldırınca yem olacaklar, bu henüz yapılmadı.
+- Ayarlar: `RaftHarpoon` sınıfının `Range`, `RaftPull` ve `PlayerPull` değerleri; balık sürüsü `FishSchool` sınıfında.
+
+### Sal kendiliğinden ne yapar
+
+- Dümen ya da motor yokken burnunu yavaşça akıntıya çevirir, salı ters sürüklemez.
+- 10 saniye ilerleyemezse kurtarma dalgası gelir ve salı en boş yöne iter.
+- Kayanın içinden çıkarken fırlamaz: çıkış, dönme ve yükselme hızı sınırlıdır.
+- Kayaya yaslanınca takılmaz, akıntıyla kenarından kayar.
+- Bölüm hedefini yandan geçerse de (60 m'ye kadar) bölüm biter.
+
+### Görüntü ayarları
+
+Ana menü > **Ayarlar** > **Görüntü**: çözünürlük, tam ekran, kalite (Düşük, Orta, Yüksek, Epik), render ölçeği, kare sınırı ve
+dikey eşitleme. İlk açılışta oyun bilgisayarı ölçer, ekranın kendi çözünürlüğünü ve en çok **Yüksek** kaliteyi seçer. Editörde değişmez.
 
 ### L01: Yönünü Bırak
 
@@ -57,7 +93,8 @@ L01 bitince başlar, `L02_SuKapagi` aktörünün `Previous` ayarı L01 kapısın
 1. Durmuş su çarkının önündeki kapak kapalıdır. Sal motorla iskeleye yanaştırılır.
 2. Motor sökülüp iskeledeki yuvaya verilir (iki kez **R**). Çark döner, kapak açılır.
 3. Gaz artık yoktur, salı akıntı taşır. Kavşakta yan akıntı yolu keser: 9 saniye akar, 15 saniye durur.
-   Akarken frende beklenir, durunca fren bırakılır.
+   Akarken frende beklenir, durunca fren bırakılır. Sal akıntı durmuşken kavşağa girdiyse akıntı o geçene kadar
+   (en çok 14 saniye) yeniden başlamaz.
 4. Yanlış anda bırakılırsa yan akıntı salı geri dönüş koluna atar, kol onu kavşağın başına getirir.
 5. Turuncu direklere varınca bölüm biter ve motor saldaki yuvasına döner.
 

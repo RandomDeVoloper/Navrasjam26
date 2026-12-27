@@ -4,8 +4,10 @@
 #include "Components/InstancedStaticMeshComponent.h"
 #include "Camera/PlayerCameraManager.h"
 #include "Engine/StaticMesh.h"
+#include "EngineUtils.h"
 #include "Kismet/GameplayStatics.h"
 #include "Materials/MaterialInterface.h"
+#include "OceanDriftPlank.h"
 #include "OceanWater.h"
 #include "RaftGate.h"
 #include "UObject/ConstructorHelpers.h"
@@ -27,6 +29,9 @@ namespace
 
 	// Kesik akıntının başlama ve durma süresi (sn).
 	constexpr double PulseRamp = 1.5;
+
+	// Akıntı, geçmekte olan salı en çok bu kadar bekler (sn).
+	constexpr float MaxPulseHold = 14.f;
 }
 
 ACurrentZone::ACurrentZone()
@@ -63,6 +68,11 @@ void ACurrentZone::BeginPlay()
 	Super::BeginPlay();
 
 	Water = OceanWater::Find(*GetWorld());
+	for (TActorIterator<AOceanDriftPlank> It(GetWorld()); It; ++It)
+	{
+		Raft = *It;
+		break;
+	}
 
 	// Alan cm² olduğu için 10.000'e bölüyoruz.
 	Streaks.SetNum(FMath::CeilToInt(4.0 * HalfSize.X * HalfSize.Y / (AreaPerFoam * 10000.0)));
@@ -87,8 +97,26 @@ double ACurrentZone::GetPulse() const
 	{
 		return 1.0;
 	}
-	const double Time = FMath::Fmod(GetWorld()->GetTimeSeconds(), static_cast<double>(FlowTime + CalmTime));
-	return FMath::SmoothStep(0.0, PulseRamp, Time) * (1.0 - FMath::SmoothStep(FlowTime - PulseRamp, static_cast<double>(FlowTime), Time));
+	return FMath::SmoothStep(0.0, PulseRamp, PulseTime) * (1.0 - FMath::SmoothStep(FlowTime - PulseRamp, static_cast<double>(FlowTime), PulseTime));
+}
+
+void ACurrentZone::UpdatePulse(float DeltaSeconds)
+{
+	const double Cycle = FlowTime + CalmTime;
+	const double Next = PulseTime + DeltaSeconds;
+	if (Next < Cycle)
+	{
+		PulseTime = Next;
+		return;
+	}
+	const FVector Local = Raft.IsValid() ? GetActorTransform().InverseTransformPositionNoScale(Raft->GetDeckLocation()) : FVector(HalfSize, 0.0);
+	if (HeldTime < MaxPulseHold && FMath::Abs(Local.X) < HalfSize.X && FMath::Abs(Local.Y) < HalfSize.Y)
+	{
+		HeldTime += DeltaSeconds;
+		return;
+	}
+	PulseTime = Next - Cycle;
+	HeldTime = 0.f;
 }
 
 double ACurrentZone::GetWeight(const FVector& Location) const
@@ -117,6 +145,10 @@ void ACurrentZone::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
 
+	if (IsIntermittent())
+	{
+		UpdatePulse(DeltaSeconds);
+	}
 	if (!Water.IsValid() || Streaks.IsEmpty())
 	{
 		return;

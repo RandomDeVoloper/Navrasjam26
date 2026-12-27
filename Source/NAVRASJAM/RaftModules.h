@@ -7,7 +7,9 @@
 class AOceanDriftPlank;
 class ARaftCharacter;
 class UAnimSequence;
+class UAudioComponent;
 class UPointLightComponent;
+class USoundAttenuation;
 class USoundBase;
 class UStaticMeshComponent;
 
@@ -56,6 +58,10 @@ struct FRaftGrip
 	/** Modülün sağ el kemiğine göre yeri. Hold ile birlikte hesaplandı, biri değişirse öbürü de değişmeli. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Tutuş")
 	FTransform InHand;
+
+	/** Birinci şahısta modülün ek kayması (ileri, sağ, yukarı; cm): büyük modül ufku kapatmasın. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Tutuş")
+	FVector ViewShift = FVector::ZeroVector;
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Tutuş")
 	FRaftLift Ground;
@@ -150,7 +156,7 @@ public:
 
 	const FRaftGrip& GetGrip() const { return Grip; }
 
-	/** Salda en son takıldığı yuva ve takılırken baktığı kenar (sal uzayında yön). Kapıdan dönünce aynı yere takılır. */
+	/** Salda en son takıldığı yuva ve seçilen yön (sal uzayında; AOceanDriftPlank::GetMountSides). Kapıdan dönünce aynı yere takılır. */
 	const ARaftSocket* GetHome() const { return Home.Get(); }
 	const FVector& GetToward() const { return Toward; }
 	void SetHome(const ARaftSocket* Socket, const FVector& NewToward) { Home = Socket; Toward = NewToward; }
@@ -189,7 +195,7 @@ public:
 	virtual void OnRemoved() override;
 	virtual FString GetModuleName() const override { return TEXT("Motor"); }
 	virtual FString GetAbilityName() const override { return TEXT("itki"); }
-	virtual void Operate(float Alpha, float DeltaSeconds) override { TurnPropeller(Alpha, DeltaSeconds); }
+	virtual void Operate(float Alpha, float DeltaSeconds) override;
 	virtual FString GetPrompt() const override { return TEXT("Gaz kolunu tut"); }
 	virtual void Interact(ARaftCharacter& Player) override;
 	virtual FVector GetOperatorSpot() const override;
@@ -242,9 +248,21 @@ protected:
 	UPROPERTY(EditAnywhere, Category = "Modül", meta = (ClampMin = "0.01"))
 	float SpinUpTime = 1.2f;
 
+	/** Tam gazda motorun ses düzeyi. */
+	UPROPERTY(EditAnywhere, Category = "Modül", meta = (ClampMin = "0", ClampMax = "2"))
+	float EngineVolume = 0.7f;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Modül")
+	TObjectPtr<UAudioComponent> EngineSound;
+
 private:
 	/** Pervaneyi döndürür. Power -1..1. */
 	void TurnPropeller(float Power, float DeltaSeconds);
+
+	/** Motorun sesi gücüyle yükselir ve incelir; güç kesilince söner. */
+	void UpdateSound(float Power, float DeltaSeconds);
+
+	float Loudness = 0.f;
 
 	/** Pervanenin gerçek dönüşü, -1..1. Gazı geriden izler. */
 	float Spin = 0.f;
@@ -387,13 +405,26 @@ protected:
 	UPROPERTY(EditAnywhere, Category = "Modül", meta = (ClampMin = "0", ClampMax = "45"))
 	float LeverRange = 32.f;
 
-	/** Tam frende hızın ne kadar çabuk söndüğü (1/sn). */
+	/** Tam frende hızın ne kadar çabuk söndüğü (1/sn). 2'de sal akıntının yaklaşık beşte biri hızla sürünür: beklenebilir ama su yenilmez. */
 	UPROPERTY(EditAnywhere, Category = "Modül", meta = (ClampMin = "0"))
-	float BrakeStrength = 1.f;
+	float BrakeStrength = 2.f;
 
 	/** Kolun bir uçtan öbürüne gitme süresi (sn). */
 	UPROPERTY(EditAnywhere, Category = "Modül", meta = (ClampMin = "0.01"))
 	float LeverTime = 0.4f;
+
+	/** Kol çekilince ve bırakılınca çalan sesler. */
+	UPROPERTY(EditAnywhere, Category = "Modül")
+	TObjectPtr<USoundBase> PullSound;
+
+	UPROPERTY(EditAnywhere, Category = "Modül")
+	TObjectPtr<USoundBase> ReleaseSound;
+
+	UPROPERTY()
+	TObjectPtr<USoundAttenuation> SoundRange;
+
+	UPROPERTY(EditAnywhere, Category = "Modül", meta = (ClampMin = "0", ClampMax = "2"))
+	float LeverVolume = 0.6f;
 
 private:
 	/** Kolun gittiği yer. */
