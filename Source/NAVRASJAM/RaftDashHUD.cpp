@@ -62,7 +62,7 @@ ARaftDashHUD::ARaftDashHUD()
 
 	for (const TCHAR* Name : { TEXT("Rudder"), TEXT("Motor"), TEXT("Brake"), TEXT("Battery"), TEXT("Compass"), TEXT("Arrow"),
 		TEXT("Bezel"), TEXT("Lever"), TEXT("Foam"), TEXT("Splash"), TEXT("Ctrl0C"), TEXT("Ctrl1T"), TEXT("Ctrl2R"), TEXT("Ctrl3L"),
-		TEXT("Drift0D"), TEXT("Drift1R"), TEXT("Drift2I"), TEXT("Drift3F"), TEXT("Drift4T") })
+		TEXT("Drift0D"), TEXT("Drift1R"), TEXT("Drift2I"), TEXT("Drift3F"), TEXT("Drift4T"), TEXT("BrandLogo") })
 	{
 		ConstructorHelpers::FObjectFinder<UTexture2D> Icon(*FString::Printf(TEXT("/Game/CtrlDrift/UI/Icons/T_UI_%s.T_UI_%s"), Name, Name));
 		Icons.Add(Icon.Object);

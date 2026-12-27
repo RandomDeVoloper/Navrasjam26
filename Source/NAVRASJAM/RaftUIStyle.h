@@ -28,7 +28,7 @@ enum class ERaftFont : uint8 { Title, Strong, Text };
 enum class ERaftIcon : uint8
 {
 	Rudder, Motor, Brake, Battery, Compass, Arrow, Bezel, Lever, Foam, Splash,
-	CtrlC, CtrlT, CtrlR, CtrlL, DriftD, DriftR, DriftI, DriftF, DriftT
+	CtrlC, CtrlT, CtrlR, CtrlL, DriftD, DriftR, DriftI, DriftF, DriftT, BrandLogo
 };
 
 enum class ERaftAlign : uint8 { Left, Center, Right };

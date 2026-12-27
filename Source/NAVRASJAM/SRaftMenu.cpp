@@ -561,6 +561,24 @@ void SRaftMenu::PaintTitle(FRaftPainter& Pen) const
 	const bool bBig = IsMainMenu() && Page == EPage::Main;
 	const bool bLeaving = HUD->GetPhase() == ARaftDashHUD::EPhase::Leaving;
 	const float Leave = bLeaving ? HUD->GetLeaveTime() : 0.f;
+	// Imported brand title; retain the original departure animation below.
+	if (!bLeaving && Style->Icons.IsValidIndex(int32(ERaftIcon::BrandLogo))
+		&& Style->Icons[int32(ERaftIcon::BrandLogo)].GetResourceObject())
+	{
+		const float Width = bBig ? 920.f : 470.f;
+		Pen.Icon(ERaftIcon::BrandLogo, FVector2f(Margin + Width * 0.5f, bBig ? 270.f : 205.f), Width);
+		if (bBig)
+		{
+			Pen.Text(TEXT("İlerlemek için kontrolü bırakmalısın."), FVector2f(Margin + 2.f, 430.f), 36.f, RaftColor::Bone);
+		}
+		else
+		{
+			const TCHAR* Heading = Page == EPage::Settings ? TEXT("Ayarlar") : Page == EPage::Controls ? TEXT("Kontroller") : TEXT("Duraklatıldı");
+			Pen.Text(Heading, FVector2f(Margin + 2.f, 332.f), 40.f, RaftColor::Current, ERaftFont::Strong);
+		}
+		return;
+	}
+
 	const float Height = bBig ? 172.f : 84.f;
 	const float Gap = Height * 0.055f;
 	const float Loose = 1.f - Grip * 0.92f;
