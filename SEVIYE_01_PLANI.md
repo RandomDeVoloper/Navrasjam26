@@ -141,44 +141,6 @@ verildi" diyorlar; oyunda kol yok, modüller de geri dönüyor. Önerilen:
 | L04 | `OpenText` | Jeneratör çalışıyor. Sala dön |
 | L04 | `DoneText` | Batarya geri döndü. Fenerin iskelesine yanaş |
 
-## 5. Fırtına
-| Obje | Konum (x, y) | Not |
-|---|---|---|
-| Fırtına alanı | x 38000 … 60500 | kenarları yumuşak: kararma, yağmur, şimşek |
-| Şamandıra (4) | 36000, -20900 · 39500, -19000 · 43000, -21000 · 46500, -19000 | sürekli yanan ışık, bataryasız da okunur |
-| `Kaya_Orta` ×1.5 (4) | 37000, -18200 · 40500, -21900 · 44500, -18000 · 47500, -22000 | |
-| Platform, `Rihtim_On` (2) | 50350 ve 51150, -18700 | yaw 180; mevcut L04 iskelesinin arkası |
-| Jeneratör / atölye ×0.9 | 50350, -18700 / 51250, -18650 | yaw 180; batarya takılınca jeneratör turkuaz yanar |
-| Ayırıcı kaya, `Kaya_Ucurum` ×0.8 (3) | x 55300, 56500, 57700 · y -20000 | akıntıyı ikiye böler |
-| Dış kayalık ×1.5 (6) | x 54300, 56500, 58700 · y -16250 ve -23750 | |
-
-Akıntılar:
-
-| Akıntı | Merkez | Yarı boy | Yaw | Hız |
-|---|---|---|---|---|
-| Uzun yol | 41000, -20000 | 8500 × 2200 | 0 | 150 |
-| Doğru kol (`CurrentZone_L04_B` buraya taşınır) | 56500, -18000 | 3200 × 1500 | 0 | 180 |
-| Yanlış kol, geri getirir | 56500, -22000 | 3200 × 1500 | 180 | 220 |
-| Çıkış | 60300, -19300 | 2200 × 2600 | 0 | 150 |
-
-### 6. Final
-- Fener ve ada ekibin koyduğu yerde ve ölçekte kalır. Kıyı yaklaşık (63900, -17500), L04 bitişinden 38 m ötede.
-- Şu anki fener durağan mesh'lerden kurulu. Üstüne aynı yer ve ölçekte `Lighthouse` aktörü gelir, ışığı döner; eskisi gizlenir, silinmez.
-- Kıyıya küçük bir iskele (`Iskele_Uzun`, `Iskele_Zemin`, 4 direk) ve 2 lamba. Kesin yeri kıyıya ışın atılarak bulunur.
-- Sal iskeleye varınca bitiş yazısı çıkar, ekran kararır, ana menüye dönülür. Bugün son kapıdan sonra hiçbir şey olmuyor.
-
-## 4. Yazılacak kod
-
-| Sınıf | İş |
-|---|---|
-| `SwingBarrier` | İki şamandıra arasında açılıp kapanan kol; açık/kapalı süresi ve faz ayarı |
-| `RaftGateProp` | Bağlı kapı açıldıkça parçayı döndürür, kaldırır, parlatır: vinç, çapa, jeneratör tek sınıf |
-| `StormZone` | Oyuncu alana girdikçe yağmur, şimşek, kararma |
-| `FinishZone` | Bitiş yazısı ve ana menüye dönüş |
-
-L03 ve L04'ün oyuncu yazıları da değişir. Şu an "rıhtım kolunu doğru anda çalıştır" ve "dört aletin hepsi
-verildi" diyorlar; oyunda kol yok, modüller de geri dönüyor.
-
 ## 5. Uygulama sırası
 
 1. **Editörde kontrol:** su ve ada kıyısı x = 64000'e kadar gerçekten var mı, L01 → L04 baştan sona geçiliyor mu.
