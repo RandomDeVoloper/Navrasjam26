@@ -146,7 +146,7 @@ verildi" diyorlar; oyunda kol yok, modüller de geri dönüyor. Önerilen:
 **Yerleşim betiği:** `SourceArt/Cevre/unreal_yerlesim_seviye01.py`, §3 ve §4'ün tamamını haritaya dizer (~112 aktör,
 hepsi `S01_`). Haritayı kaydetmez, tek Ctrl+Z ile geri alınır, tekrar çalışınca yalnız kendi koyduklarını yeniler.
 Konumlar için asıl kaynak artık bu betiktir. Ölçüler kesinleşince değişenler: enkaz x 1400, atölye ×0.75 ve x 51160,
-direkler ×2, bir varil 3600, -23500, bir kütük 3950, -21650.
+direkler ×2, direk kapıları y -19750 / -20250 / -19750 ve ortadan ±1200 (sal takılıyordu), bir varil 3600, -23500, bir kütük 3950, -21650.
 
 1. **Editörde kontrol:** su ve ada kıyısı x = 64000'e kadar gerçekten var mı, L01 → L04 baştan sona geçiliyor mu.
 2. **Gri kutu:** §3'teki akıntılar, kayalar, mevcut modeller. Yeni modeller henüz alınmadıysa yerlerine küp konur.

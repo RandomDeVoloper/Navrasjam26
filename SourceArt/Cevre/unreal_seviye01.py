@@ -27,7 +27,7 @@ def isikli(ad, renk, saydam=None):
     if saydam is not None:
         m.set_editor_property("blend_mode", unreal.BlendMode.BLEND_TRANSLUCENT); o = ML.create_material_expression(m, unreal.MaterialExpressionConstant, -300, 200); o.set_editor_property("r", saydam); ML.connect_material_property(o, "", unreal.MaterialProperty.MP_OPACITY)
     ML.recompile_material(m); A.save_loaded_asset(m)
-isikli("M_Yagmur", (.42, .50, .56), .28); isikli("M_Simsek", (22, 28, 40))
+isikli("M_Yagmur", (1.1, 1.25, 1.35), .5); isikli("M_Simsek", (22, 28, 40))
 os.environ.setdefault("CEVRE_FBX", os.path.join(BURASI, "fbx_seviye01"))          # ayarlanmadiysa zip buraya acilir
 eksik = [k for k in YENI if not os.path.exists(os.path.join(os.environ["CEVRE_FBX"], f"SM_{k}.fbx"))]; assert not eksik, f"once build_seviye01.py calismali, eksik: {eksik}"
 os.environ["CEVRE_AD"] = ",".join("SM_" + k for k in YENI); runpy.run_path(os.path.join(BURASI, "unreal_model.py"))

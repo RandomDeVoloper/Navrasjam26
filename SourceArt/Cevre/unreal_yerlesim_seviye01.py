@@ -30,8 +30,8 @@ def duragan():
     k("3_Enkaz", "Gemi_Enkazi", 1400, -24050, 0, 20)
     for x in (25600, 27750, 29900, 32050): d = (x // 50) % 13 - 6; k("4_Capa", "Kaya_Ucurum", x, -17450, -70, d, 1.5); k("4_Capa", "Kaya_Ucurum", x, -22550, -70, 180 + d, 1.5)
     for x, y in ((18000, -17600), (20500, -22300), (16800, -22200), (21400, -17500)): k("4_Capa", "Kaya_Orta", x, y, -10, x % 360, 1.4)
-    for x, y in ((26500, -19500), (28500, -20500), (30500, -19500)):
-        for q in (-1, 1): k("4_Capa", "Iskele_Direk", x, y + q * 1000, 250, x % 360 + 90 * q, 2.0); k("4_Capa", "Iskele_Direk", x + 260, y + q * 1090, 170, x % 311, 2.0)
+    for x, y in ((26500, -19750), (28500, -20250), (30500, -19750)):                              # +-500 / +-1000 olcusunde sal ikinci kapida takiliyordu
+        for q in (-1, 1): k("4_Capa", "Iskele_Direk", x, y + q * 1200, 250, x % 360 + 90 * q, 2.0); k("4_Capa", "Iskele_Direk", x + 260, y + q * 1290, 170, x % 311, 2.0)
     k("4_Capa", "Rihtim_On", 22750, -18600, RIHTIM, 180); k("4_Capa", "Vinc", 22750, -18600, RIHTIM, 180)
     k("4_Capa", "Iskele_Direk", *SEREN, 1250, 30, (1.6, 1.6, 4.6))                                       # capanin asildigi direk; sereni ayri konur
     for x in (50350, 51150): k("5_Firtina", "Rihtim_On", x, -18700, RIHTIM, 180)
@@ -158,7 +158,7 @@ def yerlestir():
                 n = rng.choice(zemin); o, h = hepsi[n].get_actor_bounds(False); pay = rng.uniform(cap + 60, cap + 330); q = rng.randrange(4)
                 x = o.x + (rng.uniform(-1, 1) * (h.x - cap - 60) if q < 2 else (h.x - pay) * (1 if q == 2 else -1)); y = o.y + (rng.uniform(-1, 1) * (h.y - cap - 60) if q > 1 else (h.y - pay) * (1 if q == 1 else -1))
                 if math.hypot(x + 35128, y + 19850) < 900 or any(math.hypot(x - a, y - b) < cap + c + 40 for a, b, c in dolu): continue       # sala binis yeri acik kalir
-                T = [isin(x + i * cap * .7, y + j * cap * .7, 1500, 0) for i, j in ((0, 0), (1, 1), (1, -1), (-1, 1), (-1, -1))]
+                T = [isin(x, y, 1500, 0)] + [isin(x + cap * 1.15 * math.cos(i * math.pi / 4), y + cap * 1.15 * math.sin(i * math.pi / 4), 1500, 0) for i in range(8)]      # sik halka: ince direge degmesin
                 if any(t[0] != n for t in T) or max(t[1] for t in T) - min(t[1] for t in T) > 8: continue
                 dolu.append((x, y, cap)); return x, y, max(t[1] for t in T)
 
