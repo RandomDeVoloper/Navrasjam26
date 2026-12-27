@@ -6,4 +6,7 @@ ip_bosalma.wav   https://bigsoundbank.com/sliding-rope-1-s1818.html
 ip_kayma.wav     https://bigsoundbank.com/sliding-rope-6-s1823.html
 cekic_beton.wav  https://bigsoundbank.com/hammer-fall-on-concrete-s1108.html
 tas_dusme.wav    https://bigsoundbank.com/fall-of-stone-s1022.html  (6,9-9,9 sn arası)
-suya_dusme.wav   https://bigsoundbank.com/splash-small-1-s1529.html
+suya_dusme.wav   https://bigsoundbank.com/splash-big-3-s1521.html  (ilk 2,2 sn)
+halat_yuk_1.wav  https://bigsoundbank.com/rope-4-s3423.html
+halat_yuk_2.wav  https://bigsoundbank.com/rope-1-s3420.html
+halat_gergin.wav https://bigsoundbank.com/rope-s3417.html  (3-10 sn arası)

@@ -193,33 +193,47 @@ def kayit(ad, bas, son):
     return s / np.abs(s).max()
 
 
+def esitle(s, sure, oran=.85):
+    """Kaydın yavaş düzey değişimini giderir."""
+    h = int(sure * SR)
+    p = np.cumsum(np.r_[0.0, np.pad(s ** 2, h // 2, mode="reflect")]); p = (p[h:] - p[:-h])[:len(s)] / h
+    return s / np.sqrt(p + 1e-7) ** oran
+
+
 def harpun():
-    # atış: savurma kaydı, sapın avuca yüklenen kütlesi ve arkasından boşalan ip
-    n = int(1.15 * SR); s = np.zeros(n)
+    # atış: savurma kaydı ve tiz havası, sapın avuca yüklenen kütlesi, arkasından boşalan ipin lif sürtünmesi (ötmesi süzülür)
+    n = int(1.15 * SR); t = np.arange(n) / SR; s = np.zeros(n)
     ekle(s, yumusat(kayit("savurma", .20, .75), .02, .2), 0, 1.0)
+    s += .35 * bant(n, 2200, 9000, .4) * np.exp(-((t - .135) / .042) ** 2)
     ekle(s, cinla([(118, .045, 1.0), (205, .035, .8), (390, .015, .4)], .2, .002), .03, .22)
-    ip = kayit("ip_bosalma", .30, 1.22); ekle(s, yumusat(ip * np.linspace(1, .35, len(ip)), .10, .35), .17, .50)
+    ip = suz(kayit("ip_bosalma", .30, 1.22), 1500, 12000); ip = esitle(ip, .15) * np.linspace(1, .4, len(ip)) ** 1.5
+    ekle(s, yumusat(ip / np.abs(ip).max(), .06, .35), .17, .55)
+    ekle(s, yumusat(kayit("halat_yuk_1", .10, .95), .01, .3), .20, .40)
     yaz("SW_Harpun_At", yumusat(suz(s, 80, 15000), .004, .10), -18)
 
     # saplanma: demirin betona vurması, taşın yarılıp dökülmesi, altında ağırlık ve sapın kısa titremesi
-    n = int(1.1 * SR); t = np.arange(n) / SR
-    s = .45 * np.sin(2 * np.pi * (82 * t + 2.2 * (1 - np.exp(-t / .02)))) * (1 - np.exp(-t / .0008)) * np.exp(-t / .055)
-    ekle(s, yumusat(kayit("cekic_beton", .168, .50), .001, .15), 0, 1.0)
-    ekle(s, yumusat(kayit("tas_dusme", 1.375, 2.35), .001, .3), .006, .80)
-    s += .16 * cinla([(148, .11, 1.0), (311, .07, .6), (466, .05, .4)], 1.1, .001)[:n] * (.6 + .4 * np.sin(2 * np.pi * 22 * t))
+    n = int(.9 * SR); t = np.arange(n) / SR
+    s = .40 * np.sin(2 * np.pi * (82 * t + 2.2 * (1 - np.exp(-t / .02)))) * (1 - np.exp(-t / .0008)) * np.exp(-t / .055)
+    demir = kayit("cekic_beton", .168, .50); ekle(s, yumusat(demir + 1.6 * suz(demir, 2500, 14000), .001, .15), 0, .8)
+    ekle(s, cinla([(2380, .045, 1.0), (3710, .035, .8), (5240, .022, .6), (7130, .014, .4)], .3, .0003), 0, .10)  # demir ucun çınlaması
+    ekle(s, yumusat(kayit("tas_dusme", 1.375, 1.86), .001, .15), .004, .80)
+    kir = suz(R.normal(size=n), 700, 7000) * (np.abs(suz(R.normal(size=n), 15, 60)) ** 2); s += .35 * kir / np.abs(kir).max() * (1 - np.exp(-t / .02)) * np.exp(-t / .16)  # ufalanan taş
+    s += .16 * cinla([(148, .11, 1.0), (311, .07, .6), (466, .05, .4)], .9, .001)[:n] * (.6 + .4 * np.sin(2 * np.pi * 22 * t))
     yaz("SW_Harpun_Sapla", yumusat(suz(s, 55, 15000), .0005, .2), -17)
 
-    # gergin ip: elden ve küpeşteden kayan halat kaydı; düzeyi eşitlenir, başı sonuna karıştırılıp dikişsiz döner
-    s = kayit("ip_kayma", .60, 5.30); h = int(.5 * SR)
-    guc = np.sqrt(np.convolve(np.pad(s ** 2, h // 2, mode="reflect"), np.ones(h) / h, "same")[h // 2:h // 2 + len(s)]); s = s / guc ** .85
-    g = np.sin(np.linspace(0, np.pi / 2, h)); govde = s[h:].copy(); govde[-h:] = govde[-h:] * g[::-1] + s[:h] * g
-    yaz("SW_Harpun_Ip_Dongu", suz(govde, 110, 14000), -23)
+    # gergin ip: kayan halatın lif sürtünmesi (alttaki ötme süzülür), üstünde yük binen halatın çıtırtısı; başı sonuna karışır, dikişsiz döner
+    s = esitle(suz(kayit("ip_kayma", .60, 5.40), 1100, 11000), .4, 1.0); s = .22 * s / np.sqrt((s ** 2).mean())
+    c = esitle(suz(kayit("halat_gergin", .2, 5.0), 700, 11000), .6, .8); s += .20 * c / np.sqrt((c ** 2).mean())
+    h = int(.5 * SR); g = np.sin(np.linspace(0, np.pi / 2, h)); dongu = s[h:].copy(); dongu[-h:] = dongu[-h:] * g[::-1] + s[:h] * g
+    for ad, an, hiz, guc in (("halat_yuk_1", .15, 1.0, 1.0), ("halat_yuk_2", 1.75, .9, .8), ("halat_yuk_1", 2.55, .88, .9)):
+        k = kayit(ad, .04, 1.05 if ad.endswith("2") else 1.85); k = np.interp(np.arange(0, len(k) - 1, hiz), np.arange(len(k)), k); ekle(dongu, yumusat(k, .01, .05), an, guc)
+    yaz("SW_Harpun_Ip_Dongu", suz(dongu, 130, 14000), -23)
 
-    # suya dalış: suya düşme kaydı ve altında dalan gövdenin derinliği
-    n = int(1.25 * SR); t = np.arange(n) / SR
-    s = .30 * np.sin(2 * np.pi * (105 * t + 1.6 * (1 - np.exp(-t / .03)))) * (1 - np.exp(-t / .003)) * np.exp(-t / .07)
-    ekle(s, yumusat(kayit("suya_dusme", .06, 1.30), .001, .35), 0, 1.0)
-    yaz("SW_Suya_Dalis", yumusat(suz(s, 70, 15000), .001, .3), -20)
+    # suya dalış: iri bir cismin suya düşme kaydı ve altında dalan gövdenin derinliği
+    n = int(1.6 * SR); t = np.arange(n) / SR; su = kayit("suya_dusme", .29, 1.89)
+    s = .25 * np.sin(2 * np.pi * (105 * t + 1.6 * (1 - np.exp(-t / .03)))) * (1 - np.exp(-t / .003)) * np.exp(-t / .07)
+    ekle(s, yumusat(esitle(su, .25, .35), .002, .8), 0, 1.0 / np.abs(esitle(su, .25, .35)).max())
+    yaz("SW_Suya_Dalis", yumusat(suz(s, 70, 15000), .001, .4), -20)
 
 
 for f in (motor, fren, kapi, jenerator, gok, yagmur, harpun):

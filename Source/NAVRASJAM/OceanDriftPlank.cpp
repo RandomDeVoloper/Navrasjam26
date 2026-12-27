@@ -8,6 +8,7 @@
 #include "Engine/Texture2D.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
+#include "GameFramework/Pawn.h"
 #include "GameFramework/PlayerController.h"
 #include "GameFramework/SpringArmComponent.h"
 #include "GerstnerWaterWaves.h"
@@ -163,6 +164,9 @@ void AOceanDriftPlank::BeginPlay()
 	Slick->bOverrideFrictionCombineMode = true;
 	Slick->FrictionCombineMode = EFrictionCombineMode::Min;
 	PlankMesh->SetPhysMaterialOverride(Slick);
+
+	PlankMesh->SetNotifyRigidBodyCollision(true);
+	PlankMesh->OnComponentHit.AddDynamic(this, &AOceanDriftPlank::HandleHit);
 
 	for (TActorIterator<AWaterBodyOcean> It(GetWorld()); It; ++It)
 	{
@@ -381,6 +385,16 @@ float AOceanDriftPlank::GetSpeedThroughWater() const
 float AOceanDriftPlank::GetDragRate() const
 {
 	return HorizontalDrag * WoodDensity / SeaWaterDensity;
+}
+
+void AOceanDriftPlank::HandleHit(UPrimitiveComponent* Mine, AActor* Other, UPrimitiveComponent* OtherComponent, FVector Impulse, const FHitResult& Hit)
+{
+	const APawn* Creature = Cast<APawn>(Other);
+	if (Creature && OtherComponent && !Creature->IsPlayerControlled())
+	{
+		OtherComponent->SetCollisionResponseToChannel(Mine->GetCollisionObjectType(), ECR_Ignore);
+		OtherComponent->SetCollisionResponseToChannel(ECC_Pawn, ECR_Ignore); // Altından geçerken güvertedeki oyuncuyu itmesin.
+	}
 }
 
 void AOceanDriftPlank::AlignToCurrent()

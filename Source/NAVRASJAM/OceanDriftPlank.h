@@ -234,6 +234,10 @@ private:
 	/** Dümeni ya da motoru verilmiş sal burnunu yavaşça akıntının gittiği yöne çevirir: oyuncu gittiği yeri görür, bölümden ters çıkmaz. */
 	void AlignToCurrent();
 
+	/** Salı durduran canavarı (oyuncunun sürmediği her karakter) sala karşı geçirgen yapar. */
+	UFUNCTION()
+	void HandleHit(UPrimitiveComponent* Mine, AActor* Other, UPrimitiveComponent* OtherComponent, FVector Impulse, const FHitResult& Hit);
+
 	/** Gidiş yönünü motorun, tuşların yönünü dümenin duruşundan bulur; dümen kanadını motorun kenarına taşır. */
 	void UpdateHeading();
 
