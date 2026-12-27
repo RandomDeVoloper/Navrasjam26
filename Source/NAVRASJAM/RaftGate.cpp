@@ -36,19 +36,21 @@ ARaftGate::ARaftGate()
 
 	SetRootComponent(CreateDefaultSubobject<USceneComponent>(TEXT("Root")));
 
-	static ConstructorHelpers::FObjectFinder<UStaticMesh> Cube(TEXT("/Engine/BasicShapes/Cube.Cube"));
-	const auto AddLeaf = [this](const TCHAR* Name)
+	static ConstructorHelpers::FObjectFinder<UStaticMesh> LeafMesh(TEXT("/Game/CtrlDrift/Art/Meshes/Cevre/SM_Kapi_Kanat.SM_Kapi_Kanat"));
+	const auto AddLeaf = [this](const TCHAR* Name, float Yaw)
 	{
 		UStaticMeshComponent* Leaf = CreateDefaultSubobject<UStaticMeshComponent>(Name);
 		Leaf->SetupAttachment(GetRootComponent());
 		Leaf->SetMobility(EComponentMobility::Movable);
 		Leaf->SetCollisionProfileName(TEXT("BlockAllDynamic"));
 		Leaf->SetCanEverAffectNavigation(false);
-		Leaf->SetStaticMesh(Cube.Object);
+		Leaf->SetStaticMesh(LeafMesh.Object);
+		Leaf->SetRelativeRotation(FRotator(0.f, Yaw, 0.f));
 		return Leaf;
 	};
-	LeftLeaf = AddLeaf(TEXT("LeftLeaf"));
-	RightLeaf = AddLeaf(TEXT("RightLeaf"));
+	// Modelin contalı kenarı +Y tarafında; sağ kanat ters dönünce iki conta ortada buluşur.
+	LeftLeaf = AddLeaf(TEXT("LeftLeaf"), 0.f);
+	RightLeaf = AddLeaf(TEXT("RightLeaf"), 180.f);
 }
 
 void ARaftGate::OnConstruction(const FTransform& Transform)
