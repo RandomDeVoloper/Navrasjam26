@@ -46,6 +46,9 @@ namespace
 	constexpr float LeaveFocus = 1.6f;
 	constexpr float DashDelay = 1.7f;
 
+	// Bitiş yazısı ve kararma bitince ana menüye dönülür (sn). Çizimi SRaftDash'tedir.
+	constexpr float FinishDuration = 9.f;
+
 	// Salı tutan yay (1/sn) ve en büyük ivmesi (cm/sn²).
 	constexpr double BerthSpring = 0.4;
 	constexpr double BerthStrength = 150.0;
@@ -171,6 +174,16 @@ void ARaftDashHUD::Tick(float DeltaSeconds)
 		if (LeaveTime > LeaveBlend)
 		{
 			Phase = EPhase::Playing;
+		}
+	}
+	else if (Phase == EPhase::Finished)
+	{
+		HoldRaft();
+		const float LastTime = FinishTime;
+		FinishTime += DeltaSeconds;
+		if (LastTime < FinishDuration && FinishTime >= FinishDuration)
+		{
+			ReturnToMainMenu();
 		}
 	}
 
@@ -317,6 +330,19 @@ void ARaftDashHUD::ReturnToMainMenu()
 void ARaftDashHUD::QuitGame()
 {
 	UKismetSystemLibrary::QuitGame(this, PlayerOwner, EQuitPreference::Quit, false);
+}
+
+void ARaftDashHUD::FinishGame()
+{
+	if (Phase != EPhase::Playing || !Raft.IsValid())
+	{
+		return;
+	}
+	Phase = EPhase::Finished;
+	FinishTime = 0.f;
+	Berth = Raft->GetDeckLocation();
+	BerthYaw = Raft->GetActorRotation().Yaw;
+	bGrip = true;
 }
 
 void ARaftDashHUD::PlayUISound(ESound Sound) const

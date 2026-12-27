@@ -163,11 +163,20 @@ int32 SRaftDash::OnPaint(const FPaintArgs& Args, const FGeometry& Geometry, cons
 	int32 Layer, const FWidgetStyle& WidgetStyle, bool bParentEnabled) const
 {
 	const ARaftDashHUD* Owner = HUD.Get();
-	if (!Owner || Alpha <= 0.f || Owner->GetPhase() == ARaftDashHUD::EPhase::Paused)
+	if (!Owner || Owner->GetPhase() == ARaftDashHUD::EPhase::Paused)
 	{
 		return Layer;
 	}
 	FRaftPainter Pen(*Style, Geometry, Out, Layer);
+	if (Owner->GetPhase() == ARaftDashHUD::EPhase::Finished)
+	{
+		PaintFinish(Pen, Owner->GetFinishTime());
+		return Pen.GetLayer() + 4;
+	}
+	if (Alpha <= 0.f)
+	{
+		return Layer;
+	}
 
 	// Göstergeler oyuna girerken kenarlardan yerine kayar.
 	const float Entry = 1.f - FMath::InterpEaseOut(0.f, 1.f, Alpha, 3.f);
@@ -186,6 +195,25 @@ int32 SRaftDash::OnPaint(const FPaintArgs& Args, const FGeometry& Geometry, cons
 	PaintPrompt(Pen);
 	PaintCheckpoint(Pen);
 	return Pen.GetLayer() + 4;
+}
+
+void SRaftDash::PaintFinish(FRaftPainter& Pen, float FinishTime) const
+{
+	const FVector2f Middle = Pen.Size * 0.5f;
+
+	// Yazı okunsun diye önce hafif perde, sonunda tam karanlık.
+	const float Veil = 0.45f * FMath::SmoothStep(0.3f, 1.6f, FinishTime);
+	const float Black = FMath::SmoothStep(6.2f, 8.4f, FinishTime);
+	Pen.Plate(Middle, Pen.Size * 1.1f, RaftColor::Deep.CopyWithNewOpacity(Veil));
+	Pen.NextLayer();
+
+	const float Title = FMath::SmoothStep(0.8f, 1.8f, FinishTime);
+	const float Line = FMath::SmoothStep(2.2f, 3.2f, FinishTime);
+	Pen.Text(TEXT("Fenere ulaştın"), Middle + FVector2f(0.f, -40.f + 24.f * (1.f - Title)), 104.f, RaftColor::Bone.CopyWithNewOpacity(Title), ERaftFont::Strong, ERaftAlign::Center);
+	Pen.Text(TEXT("Kontrolü bıraktın, akıntı seni getirdi."), Middle + FVector2f(0.f, 52.f), 38.f, RaftColor::Current.CopyWithNewOpacity(Line), ERaftFont::Text, ERaftAlign::Center);
+	Pen.NextLayer();
+	Pen.NextLayer();
+	Pen.Plate(Middle, Pen.Size * 1.1f, FLinearColor(0.f, 0.f, 0.f, Black));
 }
 
 void SRaftDash::PaintModules(FRaftPainter& Pen) const

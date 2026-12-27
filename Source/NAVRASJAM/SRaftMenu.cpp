@@ -387,7 +387,7 @@ int32 SRaftMenu::OnPaint(const FPaintArgs& Args, const FGeometry& Geometry, cons
 	int32 Layer, const FWidgetStyle& WidgetStyle, bool bParentEnabled) const
 {
 	const ARaftDashHUD* Owner = HUD.Get();
-	if (!Owner || Owner->GetPhase() == ARaftDashHUD::EPhase::Playing)
+	if (!Owner || Owner->GetPhase() == ARaftDashHUD::EPhase::Playing || Owner->GetPhase() == ARaftDashHUD::EPhase::Finished)
 	{
 		return Layer;
 	}

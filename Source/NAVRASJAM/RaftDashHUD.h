@@ -33,12 +33,17 @@ public:
 		/** "Yola çık" bırakıldı: kamera oyuncuya iniyor. */
 		Leaving,
 		Playing,
-		Paused
+		Paused,
+		/** Sal fenere vardı: bitiş yazısı, kararma, ana menü. */
+		Finished
 	};
 	EPhase GetPhase() const { return Phase; }
 
 	/** Yola çıkalı geçen süre (sn). */
 	float GetLeaveTime() const { return LeaveTime; }
+
+	/** Bitişe varalı geçen süre (sn). */
+	float GetFinishTime() const { return FinishTime; }
 
 	/** Göstergelerin görünürlüğü, 0..1. */
 	float GetDashAlpha() const { return DashAlpha; }
@@ -49,6 +54,9 @@ public:
 	void ReturnToCheckpoint();
 	void ReturnToMainMenu();
 	void QuitGame();
+
+	/** Oyunu bitirir: sal olduğu yerde tutulur, yazı çıkar, sonra ana menü açılır. Yalnız oynarken çalışır. */
+	void FinishGame();
 
 	/** Menü tuşa basılı tutarken salı daha sıkı tutar. */
 	void SetGrip(bool bNewGrip) { bGrip = bNewGrip; }
@@ -86,7 +94,7 @@ private:
 	/** Menü kamerasını salın çevresinde ağır ağır gezdirir. */
 	void UpdateMenuCamera(float DeltaSeconds);
 
-	/** Menü açıkken akıntı salı götürmesin diye başladığı yerde tutar. */
+	/** Menüde ve bitişte akıntı salı götürmesin diye yerinde tutar. */
 	void HoldRaft() const;
 
 	/** Kapının istediği modülü ve gideceği yuvayı dünyada işaretler. */
@@ -97,6 +105,7 @@ private:
 
 	EPhase Phase = EPhase::Menu;
 	float LeaveTime = 0.f;
+	float FinishTime = 0.f;
 	float DashAlpha = 0.f;
 	bool bGrip = false;
 	bool bGameHasFocus = false;
@@ -105,7 +114,7 @@ private:
 	TWeakObjectPtr<ACameraActor> MenuCamera;
 	TWeakObjectPtr<ARaftGuide> Guide;
 
-	/** Salın menüde tutulduğu yer. */
+	/** Salın tutulduğu yer. */
 	FVector Berth = FVector::ZeroVector;
 	double BerthYaw = 0.0;
 

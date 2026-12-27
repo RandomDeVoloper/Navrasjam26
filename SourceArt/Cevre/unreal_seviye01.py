@@ -2,7 +2,7 @@
 
 Kullanim: once  python build_seviye01.py <fbx_klasoru>
 Sonra     UnrealEditor-Cmd <proje> -run=pythonscript -script=unreal_seviye01.py   (CEVRE_FBX = fbx klasoru)
-Uc yeni materyal ornegi yoksa olusturur, sonra modelleri unreal_model.py ile alir.
+Uc yeni materyal ornegini, yagmur ve simsek materyallerini (AStormZone kullanir) yoksa olusturur, sonra modelleri unreal_model.py ile alir.
 """
 import unreal, os, runpy
 A, ML = unreal.EditorAssetLibrary, unreal.MaterialEditingLibrary; MAT = "/Game/CtrlDrift/Art/Materials/Cevre"; BURASI = os.path.dirname(os.path.abspath(__file__))
@@ -18,5 +18,15 @@ for ad, (ana, deger) in ORNEK.items():
         if isinstance(v, tuple): ML.set_material_instance_vector_parameter_value(i, k, unreal.LinearColor(*v, 1))
         else: ML.set_material_instance_scalar_parameter_value(i, k, v)
     ML.update_material_instance(i); A.save_loaded_asset(i)
+def isikli(ad, renk, saydam=None):
+    """Isik almayan duz renk; ornekli (instanced) mesh'lerde kullanilir."""
+    if A.does_asset_exist(f"{MAT}/{ad}"): return
+    m = unreal.AssetToolsHelpers.get_asset_tools().create_asset(ad, MAT, unreal.Material, unreal.MaterialFactoryNew())
+    m.set_editor_property("shading_model", unreal.MaterialShadingModel.MSM_UNLIT); m.set_editor_property("used_with_instanced_static_meshes", True)
+    e = ML.create_material_expression(m, unreal.MaterialExpressionConstant3Vector, -300, 0); e.set_editor_property("constant", unreal.LinearColor(*renk, 1)); ML.connect_material_property(e, "", unreal.MaterialProperty.MP_EMISSIVE_COLOR)
+    if saydam is not None:
+        m.set_editor_property("blend_mode", unreal.BlendMode.BLEND_TRANSLUCENT); o = ML.create_material_expression(m, unreal.MaterialExpressionConstant, -300, 200); o.set_editor_property("r", saydam); ML.connect_material_property(o, "", unreal.MaterialProperty.MP_OPACITY)
+    ML.recompile_material(m); A.save_loaded_asset(m)
+isikli("M_Yagmur", (.42, .50, .56), .28); isikli("M_Simsek", (22, 28, 40))
 eksik = [k for k in YENI if not os.path.exists(os.path.join(os.environ["CEVRE_FBX"], f"SM_{k}.fbx"))]; assert not eksik, f"once build_seviye01.py calismali, eksik: {eksik}"
 os.environ["CEVRE_AD"] = ",".join("SM_" + k for k in YENI); runpy.run_path(os.path.join(BURASI, "unreal_model.py"))
