@@ -43,6 +43,11 @@ namespace
 	// Gaz kolunun yanı, güverte üstü.
 	const FVector ThrottleStand(-46.0, 47.0, -ARaftSocket::Height);
 
+	// Yuva kenara bu hızla kayar ve döner (cm/sn, rad/sn). Beklenen modül bu sürede (sn) takılmazsa yerine döner.
+	constexpr float SlideSpeed = 250.f;
+	constexpr float SlideTurn = 6.f;
+	constexpr double PrepareTime = 5.0;
+
 	// Açık kıskacın geriye kayması (cm).
 	constexpr double ClampTravel = 5.4;
 
@@ -178,9 +183,13 @@ void ARaftMotor::DriveRaft(AOceanDriftPlank& Raft, float DeltaSeconds)
 	const double Power = Spin < 0.f ? Spin * ReversePower : Spin;
 	const double Force = Power * MaxSpeed * Raft.GetDragRate() * RaftBody->GetMass();
 	const FVector Push = Propeller->GetForwardVector().GetSafeNormal2D() * Force;
-	const FVector Ahead = Push.ProjectOnToNormal(RaftBody->GetForwardVector().GetSafeNormal2D());
-	RaftBody->AddForceAtLocation(Ahead, Propeller->GetComponentLocation());
-	Raft.PushSideways(Push - Ahead, Propeller->GetComponentLocation());
+	const FVector Ahead = Push.ProjectOnToNormal(Raft.GetHeading());
+
+	// Köşedeki motor salı kendi çevresinde döndürmesin diye itme salın ortasından geçer; yönü yalnızca dümen verir.
+	const FVector Right = Raft.GetHeadingRight();
+	const FVector Location = Propeller->GetComponentLocation() + Right * ((RaftBody->GetCenterOfMass() - Propeller->GetComponentLocation()) | Right);
+	RaftBody->AddForceAtLocation(Ahead, Location);
+	Raft.PushSideways(Push - Ahead, Location);
 }
 
 void ARaftMotor::SetThrottle(float NewThrottle)
@@ -259,8 +268,8 @@ void ARaftRudder::DriveRaft(AOceanDriftPlank& Raft, float DeltaSeconds)
 	// ve dönüş kendini sınırlar. Ortadaki kanat da kıçın savrulmasını tutar, sal dümen bırakılınca çabuk doğrulur.
 	UStaticMeshComponent* RaftBody = Raft.GetBody();
 	const FVector BladeLocation = Raft.GetRudderLocation();
-	const FVector Forward = RaftBody->GetForwardVector().GetSafeNormal2D();
-	const FVector Right = RaftBody->GetRightVector().GetSafeNormal2D();
+	const FVector Forward = Raft.GetHeading();
+	const FVector Right = Raft.GetHeadingRight();
 	// Hız kıçın ortasında ölçülür. Kanadın kendi yerinde ölçülürse sal bir yana ötekinden hızlı döner.
 	const FVector Stern = BladeLocation + Right * ((RaftBody->GetCenterOfMass() - BladeLocation) | Right);
 	const FVector Flow = RaftBody->GetPhysicsLinearVelocityAtPoint(Stern) - Raft.GetCurrentAt(BladeLocation);
@@ -492,9 +501,57 @@ ARaftSocket::ARaftSocket()
 	}
 }
 
+void ARaftSocket::BeginPlay()
+{
+	Super::BeginPlay();
+	Rest = Base->GetRelativeTransform();
+	Pose = Rest;
+}
+
+const AOceanDriftPlank* ARaftSocket::GetRaft() const
+{
+	return Cast<AOceanDriftPlank>(GetAttachParentActor());
+}
+
+void ARaftSocket::Prepare(ARaftModule& Module, const FVector& Toward, bool bInstant)
+{
+	if (const AOceanDriftPlank* Raft = GetRaft())
+	{
+		Module.SetHome(Module.GetHome(), Toward);
+		Pose = Raft->GetSocketPose(Rest, Module, Toward);
+		Prepared = &Module;
+		PreparedTime = GetWorld()->GetTimeSeconds();
+		if (bInstant)
+		{
+			Base->SetRelativeLocationAndRotation(Pose.GetLocation(), Pose.GetRotation());
+		}
+	}
+}
+
+void ARaftSocket::Slide(float DeltaSeconds)
+{
+	if (!HasActorBegunPlay() || !GetRaft())
+	{
+		return;
+	}
+	if (!GetModule() && GetWorld()->GetTimeSeconds() - PreparedTime > PrepareTime)
+	{
+		Pose = Rest;
+		Prepared.Reset();
+	}
+	const FVector Location = Base->GetRelativeLocation();
+	const FQuat Rotation = Base->GetRelativeRotation().Quaternion();
+	if (!Location.Equals(Pose.GetLocation(), 0.1) || Rotation.AngularDistance(Pose.GetRotation()) > 0.005)
+	{
+		Base->SetRelativeLocationAndRotation(FMath::VInterpConstantTo(Location, Pose.GetLocation(), DeltaSeconds, SlideSpeed),
+			FMath::QInterpConstantTo(Rotation, Pose.GetRotation(), DeltaSeconds, SlideTurn));
+	}
+}
+
 void ARaftSocket::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
+	Slide(DeltaSeconds);
 
 	// İlk karede (Locked < 0) doğrudan son duruma geçer, sonra değişimleri yumuşak yapar.
 	const float Target = GetModule() ? 1.f : 0.f;
@@ -527,7 +584,7 @@ ARaftModule* ARaftSocket::GetModule() const
 
 bool ARaftSocket::Accepts(const ARaftModule* Module) const
 {
-	return Module && (AcceptedModule ? Module->IsA(AcceptedModule) : !Module->NeedsOwnSocket());
+	return Module && (!AcceptedModule || Module->IsA(AcceptedModule) || GetRaft());
 }
 
 bool ARaftSocket::InstallModule(ARaftModule* Module)
@@ -535,6 +592,15 @@ bool ARaftSocket::InstallModule(ARaftModule* Module)
 	if (!Accepts(Module) || GetModule())
 	{
 		return false;
+	}
+	if (GetRaft())
+	{
+		// Oyuncunun taktığı için yuva çoktan döndü; kapıdan dönen modül eski yönüne takılır.
+		if (Prepared != Module)
+		{
+			Prepare(*Module, Module->GetToward(), /*bInstant=*/true);
+		}
+		Module->SetHome(this, Module->GetToward());
 	}
 	Module->AttachToActor(this, FAttachmentTransformRules::SnapToTargetNotIncludingScale);
 	Module->SetActorRelativeLocation(FVector(0.0, 0.0, Height));

@@ -45,7 +45,7 @@ void URaftCheckpoint::Capture()
 	Modules.Reset();
 	for (TActorIterator<ARaftModule> It(GetWorld()); It; ++It)
 	{
-		Modules.Add({ *It, It->GetAttachParentActor(), It->GetRootComponent()->GetRelativeTransform() });
+		Modules.Add({ *It, It->GetAttachParentActor(), It->GetRootComponent()->GetRelativeTransform(), It->GetToward() });
 	}
 
 	Gates.Reset();
@@ -86,6 +86,10 @@ void URaftCheckpoint::Restore()
 			State.Module->AttachToActor(State.Parent.Get(), FAttachmentTransformRules::KeepWorldTransform);
 			State.Module->SetActorRelativeTransform(State.Relative);
 			State.Module->SetActorEnableCollision(true);
+			if (ARaftSocket* Socket = Cast<ARaftSocket>(State.Parent.Get()))
+			{
+				Socket->Prepare(*State.Module, State.Toward, /*bInstant=*/true);
+			}
 		}
 	}
 

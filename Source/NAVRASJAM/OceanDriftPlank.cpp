@@ -15,6 +15,7 @@
 #include "Materials/MaterialInstanceDynamic.h"
 #include "OceanWater.h"
 #include "RaftModules.h"
+#include "RescueWave.h"
 #include "Sound/SoundBase.h"
 #include "TimerManager.h"
 #include "UObject/ConstructorHelpers.h"
@@ -37,6 +38,17 @@ namespace
 
 	// Dümen kanadının mili, salın ortasına göre: kıç kenarının hemen dışında, motorun yanında (cm).
 	const FVector RudderLocation(-500.0, 280.0, 29.0);
+
+	// Kanat başka bir kenara geçince o kenardan bu kadar dışarıda durur (cm).
+	constexpr double RudderGap = 15.0;
+
+	// Motorun takıldığı yuva kenardan bu kadar içeride durur; pervane ancak o zaman suya sarkar (cm).
+	// Yuva oraya en çok MaxSlide kayar, daha uzaktaki kenara motor takılmaz.
+	constexpr double MotorReach = 100.0;
+	constexpr double MaxSlide = 110.0;
+
+	// Dümenin kıç kenarından en az uzaklığı: dümenci arkasında durur (cm).
+	constexpr double HelmRoom = 150.0;
 
 	// Dönüşte en çok bu kadar yatar, yoksa güverte suya dalar (radyan, ~3 derece).
 	constexpr double MaxLean = 0.05;
@@ -137,6 +149,12 @@ void AOceanDriftPlank::BeginPlay()
 
 	CreateWetMap();
 
+	RescueWave = GetWorld()->SpawnActor<ARescueWave>();
+	if (RescueWave.IsValid())
+	{
+		RescueWave->SetRaft(*this);
+	}
+
 	if (bUseFollowCamera)
 	{
 		// Oyuncu pawn'ı bu karede kamerayı kendine alıyor, o yüzden bir kare bekliyoruz.
@@ -208,15 +226,73 @@ ARaftSocket* AOceanDriftPlank::FindFreeSocket(const ARaftModule& Module) const
 {
 	TArray<AActor*> Attached;
 	GetAttachedActors(Attached);
+	ARaftSocket* Best = nullptr;
+	int32 BestRank = 0;
 	for (AActor* Actor : Attached)
 	{
 		ARaftSocket* Socket = Cast<ARaftSocket>(Actor);
 		if (Socket && !Socket->GetModule() && Socket->Accepts(&Module))
 		{
-			return Socket;
+			const int32 Rank = Socket == Module.GetHome() ? 3 : Socket->GetAcceptedModule() && Module.IsA(Socket->GetAcceptedModule()) ? 2 : 1;
+			if (Rank > BestRank)
+			{
+				Best = Socket;
+				BestRank = Rank;
+			}
 		}
 	}
-	return nullptr;
+	return Best;
+}
+
+FVector AOceanDriftPlank::GetHeading() const
+{
+	return FRotator(0.0, PlankMesh->GetComponentRotation().Yaw + HeadingYaw, 0.0).Vector();
+}
+
+FVector AOceanDriftPlank::GetHeadingRight() const
+{
+	const FVector Heading = GetHeading();
+	return FVector(-Heading.Y, Heading.X, 0.0);
+}
+
+FString AOceanDriftPlank::GetThrottleKeys() const
+{
+	return HeadingYaw < -45.0 ? TEXT("A/D") : HeadingYaw > 135.0 ? TEXT("S/W") : HeadingYaw > 45.0 ? TEXT("D/A") : TEXT("W/S");
+}
+
+FString AOceanDriftPlank::GetSteerKeys() const
+{
+	return HeadingYaw < -45.0 ? TEXT("S/W") : HeadingYaw > 135.0 ? TEXT("D/A") : HeadingYaw > 45.0 ? TEXT("W/S") : TEXT("A/D");
+}
+
+FTransform AOceanDriftPlank::GetSocketPose(const FTransform& Home, const ARaftModule& Module, const FVector& Toward) const
+{
+	const FVector Half = GetHalfSize();
+	FVector Location = Home.GetLocation();
+	if (Module.IsA<ARaftRudder>())
+	{
+		Location.X = FMath::Max(Location.X, HelmRoom - Half.X);
+		return FTransform(FQuat::Identity, Location);
+	}
+	if (!Module.IsA<ARaftMotor>())
+	{
+		return Home;
+	}
+
+	FTransform Pose = Home;
+	double Best = -UE_DOUBLE_BIG_NUMBER;
+	for (const FVector& Edge : { FVector::BackwardVector, FVector::ForwardVector, FVector::RightVector, FVector::LeftVector })
+	{
+		const double Slide = (Half | Edge.GetAbs()) - MotorReach - (Location | Edge);
+		const double Score = Toward | Edge;
+		if (Slide <= MaxSlide && Score > Best)
+		{
+			// Motorun arkası kenara bakar.
+			Best = Score;
+			Pose = FTransform(FRotator(0.0, (-Edge).Rotation().Yaw, 0.0), Location + Edge * Slide);
+		}
+	}
+	return Pose;
 }
 
 void AOceanDriftPlank::PlaceOnWater(const FVector& Location, float Yaw)
@@ -243,7 +319,7 @@ bool AOceanDriftPlank::IsOnDeck(const FVector& Location) const
 
 float AOceanDriftPlank::GetSpeedThroughWater() const
 {
-	return (PlankMesh->GetPhysicsLinearVelocity() - GetDriftVelocity()) | PlankMesh->GetForwardVector().GetSafeNormal2D();
+	return (PlankMesh->GetPhysicsLinearVelocity() - GetDriftVelocity()) | GetHeading();
 }
 
 float AOceanDriftPlank::GetDragRate() const
@@ -265,6 +341,8 @@ void AOceanDriftPlank::DriveModules(float DeltaSeconds)
 			Modules.Add(Module);
 		}
 	}
+	UpdateHeading();
+
 	// Kanat ve motor simidi izler. Dümen takılı değilse ortada dururlar.
 	const ARaftRudder* Rudder = FindModule<ARaftRudder>();
 	RudderBlade->SetRelativeRotation(FRotator(0.f, Rudder ? -Rudder->GetSteerAngle() : 0.f, 0.f));
@@ -279,10 +357,10 @@ void AOceanDriftPlank::DriveModules(float DeltaSeconds)
 	}
 	LeanIntoTurn();
 
-	// İlerleyen gövde yana kaymaya direnir, böylece sal burnunun baktığı yöne gider.
+	// İlerleyen gövde yana kaymaya direnir, böylece sal motorun ittiği yöne gider.
 	// Kuvvet suya göre hıza diktir: hızı yalnızca döndürür, dönüşte fren yapmaz.
-	const FVector Forward = PlankMesh->GetForwardVector().GetSafeNormal2D();
-	const FVector Right = PlankMesh->GetRightVector().GetSafeNormal2D();
+	const FVector Forward = GetHeading();
+	const FVector Right = GetHeadingRight();
 	const FVector Flow = PlankMesh->GetPhysicsLinearVelocity() - GetDriftVelocity();
 	const double Ahead = Flow | Forward;
 	const double Side = Flow | Right;
@@ -301,20 +379,52 @@ void AOceanDriftPlank::PushSideways(const FVector& Force, const FVector& Locatio
 	PlankMesh->AddForceAtLocation(Force, Level);
 }
 
+void AOceanDriftPlank::UpdateHeading()
+{
+	const ARaftMotor* Motor = FindModule<ARaftMotor>();
+	if (!Motor)
+	{
+		return;
+	}
+	const FTransform ToRaft(PlankMesh->GetComponentQuat(), PlankMesh->GetComponentLocation());
+	const double Yaw = FRotator::NormalizeAxis(Motor->GetActorRotation().Yaw - PlankMesh->GetComponentRotation().Yaw);
+	double Snapped = FRotator::NormalizeAxis(FMath::RoundToDouble(Yaw / 90.0) * 90.0);
+	Snapped = Snapped < -135.0 ? 180.0 : Snapped;
+
+	// Kanat motorla aynı kenardadır, pervaneye değmesin diye motorun boş yanında.
+	const FQuat Turn = FRotator(0.0, Snapped, 0.0).Quaternion();
+	const double Beside = Turn.UnrotateVector(ToRaft.InverseTransformPosition(Motor->GetActorLocation())).Y;
+	const double Lateral = Beside > RudderLocation.Y * 0.5 ? -RudderLocation.Y : RudderLocation.Y;
+	const double Edge = GetHalfSize() | Turn.GetForwardVector().GetAbs();
+	const FVector Place = Snapped == 0.0 && Lateral > 0.0 ? RudderLocation : Turn.RotateVector(FVector(-Edge - RudderGap, Lateral, RudderLocation.Z));
+	if (HeadingYaw != Snapped || !RudderMount->GetRelativeLocation().Equals(Place, 1.0))
+	{
+		HeadingYaw = Snapped;
+		RudderMount->SetRelativeLocationAndRotation(Place, Turn);
+	}
+}
+
 void AOceanDriftPlank::LeanIntoTurn()
 {
+	// Yanlamasına giderken yatmaz: sal o yana daha uzun ve ağır döner.
+	const double Along = FMath::Cos(FMath::DegreesToRadians(HeadingYaw));
+	if (FMath::Abs(Along) < 0.5)
+	{
+		return;
+	}
+
 	const double Gravity = -GetWorld()->GetGravityZ();
 	const double Turn = GetSpeedThroughWater() * PlankMesh->GetPhysicsAngularVelocityInRadians().Z;
 	double Lean = FMath::Clamp(TurnLean * Turn / Gravity, -MaxLean, MaxLean);
 
 	// Dalga salı zaten o yana yatırdıysa bırakır. Yoksa kenar suya gömülünce doğrultan kuvvet yetmez, sal devrilir.
-	const double Tilt = -PlankMesh->GetRightVector().Z * FMath::Sign(Lean);
+	const double Tilt = -PlankMesh->GetRightVector().Z * Along * FMath::Sign(Lean);
 	Lean *= 1.0 - FMath::Clamp(Tilt / (2.0 * MaxLean), 0.0, 1.0);
 
 	// Suyun 1 radyan yatışı geri doğrultma ivmesi: örnek noktalar genişliğin çeyreğinde durur,
 	// (g·ρsu·L·W·(W/4)²) / (ρtahta·L·W·H·W²/12) = 0.75·g·ρsu / (ρtahta·H).
 	const double Stiffness = 0.75 * Gravity * SeaWaterDensity / (WoodDensity * PlankSize.Z);
-	PlankMesh->AddTorqueInRadians(-PlankMesh->GetForwardVector() * Lean * Stiffness, NAME_None, /*bAccelChange=*/true);
+	PlankMesh->AddTorqueInRadians(-PlankMesh->GetForwardVector() * Along * Lean * Stiffness, NAME_None, /*bAccelChange=*/true);
 }
 
 void AOceanDriftPlank::Tick(float DeltaSeconds)
@@ -352,7 +462,7 @@ void AOceanDriftPlank::Tick(float DeltaSeconds)
 			continue;
 		}
 
-		const double WaterZ = Query.GetValue().GetWaterSurfaceLocation().Z;
+		const double WaterZ = Query.GetValue().GetWaterSurfaceLocation().Z + (RescueWave.IsValid() ? RescueWave->GetRise(Point) : 0.0);
 		const FVector Normal = Query.GetValue().GetWaterSurfaceNormal();
 
 		const double WaterVerticalSpeed = bHasLastWaterZ
