@@ -573,7 +573,7 @@ void SRaftMenu::PaintTitle(FRaftPainter& Pen) const
 		}
 		else
 		{
-			const TCHAR* Heading = Page == EPage::Settings ? TEXT("Ayarlar") : Page == EPage::Controls ? TEXT("Kontroller") : TEXT("Duraklatıldı");
+			const TCHAR* Heading = Page == EPage::Settings ? TEXT("Ayarlar") : Page == EPage::Video ? TEXT("Görüntü") : Page == EPage::Controls ? TEXT("Kontroller") : TEXT("Duraklatıldı");
 			Pen.Text(Heading, FVector2f(Margin + 2.f, 332.f), 40.f, RaftColor::Current, ERaftFont::Strong);
 		}
 		return;

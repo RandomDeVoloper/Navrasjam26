@@ -11,7 +11,7 @@
 namespace
 {
 	// M_CevreIsik'in parametreleri ve lambanın şamandıra modelindeki malzeme yuvası.
-	const TCHAR* const GlowParameter = TEXT("GlowStrength");
+	const TCHAR* const LampGlowParameter = TEXT("GlowStrength");
 	const TCHAR* const GlowColorParameter = TEXT("Glow");
 	const TCHAR* const LampSlot = TEXT("Isik");
 
@@ -116,6 +116,6 @@ void ALightBuoy::Tick(float DeltaSeconds)
 	Light->SetIntensity(Intensity * Flash);
 	for (UMaterialInstanceDynamic* Material : GlowMaterials)
 	{
-		Material->SetScalarParameterValue(GlowParameter, Glow * Flash);
+		Material->SetScalarParameterValue(LampGlowParameter, Glow * Flash);
 	}
 }
