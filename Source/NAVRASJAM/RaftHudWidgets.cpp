@@ -1291,7 +1291,7 @@ void URaftHudRoot::Update(ARaftCharacter& Player, const AOceanDriftPlank& Raft, 
 		{
 			MotorRow.bPresent = true;
 			MotorRow.bShowKey = true;
-			MotorRow.Key = TEXT("W/S");
+			MotorRow.Key = Raft.GetThrottleKeys();
 			MotorRow.Fill = Motor->GetThrottle();
 			MotorRow.Value = SignedPercent(Motor->GetThrottle(), TEXT("İleri"), TEXT("Geri"), TEXT("Boşta"));
 		}
@@ -1302,8 +1302,8 @@ void URaftHudRoot::Update(ARaftCharacter& Player, const AOceanDriftPlank& Raft, 
 		{
 			const int32 Degrees = FMath::RoundToInt(FMath::Abs(Rudder->GetSteerAngle()));
 			RudderRow.bPresent = true;
-			RudderRow.bShowKey = Controls && Controls->IsA<ARaftRudder>();	// A/D yalnız dümenin başında çalışır.
-			RudderRow.Key = TEXT("A/D");
+			RudderRow.bShowKey = Controls && Controls->IsA<ARaftRudder>();	// Dümen tuşları yalnız dümenin başında çalışır.
+			RudderRow.Key = Raft.GetSteerKeys();
 			RudderRow.Fill = Rudder->GetSteerAngle() / ARaftRudder::MaxSteerAngle;
 			RudderRow.Value = Degrees == 0 ? FString(TEXT("Ortada")) : FString::Printf(TEXT("%s %d°"), Rudder->GetSteerAngle() > 0.f ? TEXT("Sancak") : TEXT("İskele"), Degrees);
 		}

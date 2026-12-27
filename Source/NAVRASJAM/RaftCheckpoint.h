@@ -42,6 +42,7 @@ private:
 		TWeakObjectPtr<ARaftModule> Module;
 		TWeakObjectPtr<AActor> Parent;
 		FTransform Relative;
+		FVector Toward;
 	};
 
 	ARaftCharacter* GetPlayer() const;

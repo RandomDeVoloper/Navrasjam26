@@ -55,6 +55,9 @@ public:
 	/** Oyuncunun şu an uğraştığı kapı. Yeni biten bölüm, bitiş yazısı okunsun diye birkaç saniye daha döner. */
 	static const ARaftGate* FindActive(const UWorld& World);
 
+	/** Sal şu an bu kapının önündeki cepte mi tutuluyor? */
+	bool IsMoored() const { return bMoored; }
+
 	const FRaftGateState& GetState() const { return State; }
 	void SetState(const FRaftGateState& NewState);
 

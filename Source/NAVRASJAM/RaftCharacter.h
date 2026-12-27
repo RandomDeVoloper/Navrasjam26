@@ -102,6 +102,9 @@ public:
 	const FKey& GetBrakeKey() const { return BrakeKey; }
 	const FKey& GetRestartKey() const { return RestartKey; }
 
+	/** Oyuncuya kısa bilgi verir (kaybedilmiş modülün tuşu, gelen dalga); üst üste çağrılınca tekrarlamaz. */
+	void Notify(const FString& Text);
+
 	/** Kayıp uyarısı ya da kısa bildirim; yoksa boş. */
 	FString GetWarning() const;
 
@@ -265,10 +268,14 @@ private:
 	/** Kumandanın başına kayar, elleri kumandada tutar. */
 	void UpdateControls(float DeltaSeconds);
 
+	UFUNCTION(BlueprintCallable, Category = "Sal")
 	void Interact();
+
+	UFUNCTION(BlueprintCallable, Category = "Sal")
 	void InstallModule();
 
 	/** Elindeki modülü yere bırakır; eli boşsa en yakındakini söker ya da yerden alır. */
+	UFUNCTION(BlueprintCallable, Category = "Sal")
 	void RemoveModule();
 
 	/** Modülün başına geçip alma ya da koyma hareketini başlatır. Yeri HandledParent'a göre PlaceInParent. */
@@ -307,13 +314,16 @@ private:
 	/** Modülün alındığı ya da konacağı yer, dünya uzayında. */
 	FTransform GetPlace() const;
 
+	/** Oyuncunun baktığı yön, sal uzayında: köşede motorun hangi kenara takılacağını bu seçer. */
+	FVector GetMountToward() const;
+
+	/** "Motor tak (sağa)": modülün bu yuvaya nasıl takılacağı. */
+	FString GetMountText(const ARaftSocket& Socket) const;
+
 	/** Elindeki modülün bırakılınca duracağı yer. Bırakacak yer yoksa false döner. */
 	bool FindDropPlace(FTransform& Place, USceneComponent*& Ground) const;
 	void ToggleBrake();
 	void DriveRaft(float DeltaSeconds);
-
-	/** Kaybedilmiş modülün tuşuna basılınca kısa bilgi verir; tuş basılı tutulunca tekrarlamaz. */
-	void Notify(const FString& Text);
 
 	/** Erişilebilen en yakın yuva, yoksa null. */
 	ARaftSocket* FindSocketInReach() const;

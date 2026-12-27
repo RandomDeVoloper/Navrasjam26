@@ -8,6 +8,7 @@
 class ACurrentZone;
 class ARaftModule;
 class ARaftSocket;
+class ARescueWave;
 class AWaterBodyOcean;
 class UCameraComponent;
 class USoundBase;
@@ -39,8 +40,36 @@ public:
 	/** Modüllerin kuvvet uyguladığı fizik gövdesi. */
 	UStaticMeshComponent* GetBody() const { return PlankMesh; }
 
+	/** Tahtanın boyutunun yarısı (cm). */
+	FVector GetHalfSize() const { return PlankSize * 0.5; }
+
+	/** Location'da Intensity (cm/sn su yükselme hızı) kadar sert bir dalga çarpması için sıçrama sesi çalar. */
+	void PlaySplash(const FVector& Location, float Intensity);
+
 	/** Dümen kanadının dünya konumu. Dümen salı buradan döndürür. */
 	FVector GetRudderLocation() const;
+
+	/**
+	 * Salın gidiş yönünün burnuna göre açısı (derece): motor kıçta 0, sağda -90, solda 90, burunda 180.
+	 * Motor hangi kenardaysa ileri onun karşısıdır. Motor sökülünce son yön kalır.
+	 */
+	double GetHeadingYaw() const { return HeadingYaw; }
+
+	/** Gidiş yönü, dünya, yatay. */
+	FVector GetHeading() const;
+
+	/** Gidiş yönünün sağı, dünya, yatay. */
+	FVector GetHeadingRight() const;
+
+	/** Gaz ve dümen tuşları gidiş yönüne göre: "W/S", motor sağdaysa "A/D". İlk harf ileri / sola. */
+	FString GetThrottleKeys() const;
+	FString GetSteerKeys() const;
+
+	/**
+	 * Bu modül takılınca yuvanın salda duracağı yer. Motorun pervanesi kenardan sarksın diye yuva kenara kayar ve döner;
+	 * köşede Toward'a (sal uzayında yön) en yakın kenar seçilir. Dümen hep burna bakar. Ötekilerde yuva yerinde kalır.
+	 */
+	FTransform GetSocketPose(const FTransform& Home, const ARaftModule& Module, const FVector& Toward) const;
 
 	/** Suya göre ileri hız (cm/sn), geri giderken eksi. Akıntıyla sürüklenmek hız sayılmaz. */
 	UFUNCTION(BlueprintPure, Category = "Sürüş")
@@ -53,7 +82,7 @@ public:
 	/** Bu noktadaki akıntının dünya hızı (cm/sn): akıntı bölgeleri, dışında okyanusun kendi akıntısı. */
 	FVector GetCurrentAt(const FVector& Location) const;
 
-	/** Salda bu modülün takılabileceği boş yuva, yoksa null. */
+	/** Salda bu modülün takılacağı boş yuva: önce son durduğu, sonra kendi türü için ayrılan, sonra herhangi biri. Yoksa null. */
 	ARaftSocket* FindFreeSocket(const ARaftModule& Module) const;
 
 	/** Salı durgun hâlde bu noktadaki suyun üstüne koyar. */
@@ -189,20 +218,22 @@ private:
 	/** Takılı modülleri bulur ve çalıştırır. */
 	void DriveModules(float DeltaSeconds);
 
+	/** Gidiş yönünü motorun yerinden bulur, dümen kanadını motorun kenarına taşır. */
+	void UpdateHeading();
+
 	/** Salı dönüşün içine yatırır. */
 	void LeanIntoTurn();
 
 	UPROPERTY(Transient)
 	TArray<TObjectPtr<ARaftModule>> Modules;
 
+	double HeadingYaw = 0.0;
+
 	/** Islaklık haritasını oluşturur ve malzemelere bağlar. */
 	void CreateWetMap();
 
 	/** Suyun her hücrede en son nereye kadar çıktığını haritaya yazar. */
 	void UpdateWetMap(const UWaterBodyComponent& Water, float DeltaSeconds);
-
-	/** Location'da Intensity (cm/sn su yükselme hızı) kadar sert bir dalga çarpması için sıçrama sesi çalar. */
-	void PlaySplash(const FVector& Location, float Intensity);
 
 	double LastSplashTime = -100.0;
 
@@ -211,6 +242,9 @@ private:
 
 	TWeakObjectPtr<AWaterBodyOcean> Ocean;
 	TArray<TWeakObjectPtr<ACurrentZone>> CurrentZones;
+
+	/** Sıkışınca gelen dalga. Suyu yükseltir, salı o kaldırır. */
+	TWeakObjectPtr<ARescueWave> RescueWave;
 
 	/** Su yüzeyinin dikey hızını bulmak için bir önceki karedeki yükseklikler. */
 	TStaticArray<double, NumSamples> LastWaterZ;

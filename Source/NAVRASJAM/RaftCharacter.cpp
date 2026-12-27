@@ -3,6 +3,7 @@
 #include "Animation/AnimInstance.h"
 #include "Animation/AnimMontage.h"
 #include "Animation/AnimSequence.h"
+#include "Animation/Skeleton.h"
 #include "Camera/CameraComponent.h"
 #include "Camera/PlayerCameraManager.h"
 #include "Components/CapsuleComponent.h"
@@ -46,6 +47,9 @@ namespace
 	constexpr float SwingRate = 6.f;
 	constexpr float RollRate = 5.f;
 	constexpr float RecenterRate = 2.5f;
+
+	// Dümendeyken bakış salın burnundan iki yana en çok bu kadar ayrılır (derece).
+	constexpr float HelmLookLimit = 110.f;
 
 	// Alma ve koyma hareketlerine giriş ve çıkış yumuşatması (sn).
 	constexpr float MotionBlendIn = 0.12f;
@@ -302,9 +306,10 @@ void ARaftCharacter::ToggleView()
 void ARaftCharacter::ApplyMovementMode()
 {
 	// Üçüncü şahıs: gittiği yöne döner. Birinci şahıs: baktığı yöne döner. Elleri işteyken bakış gövdeyi çevirmez;
-	// modülü yerine götürürken de yan adımla gider.
+	// modülü yerine götürürken de yan adımla gider. Kumandada yürümez ama ayar açık kalır: hareket bileşeni gövdeyi
+	// ve kamerayı ancak o zaman salla birlikte döndürür, yoksa sal döndükçe gövde geride kalır ve kollar bükülür.
 	const bool bFree = !IsHandling() && !IsAtControls();
-	GetCharacterMovement()->bOrientRotationToMovement = bFree ? !bFirstPerson : IsHandling() && !(Handling == EHandling::Put && HandlingTime < 0.f);
+	GetCharacterMovement()->bOrientRotationToMovement = bFree ? !bFirstPerson : IsAtControls() || !(Handling == EHandling::Put && HandlingTime < 0.f);
 	GetCharacterMovement()->bUseControllerDesiredRotation = bFree && bFirstPerson;
 	GetCharacterMovement()->RotationRate.Yaw = IsHandling() ? HandlingTurnRate : FreeTurnRate;
 }
@@ -386,7 +391,15 @@ void ARaftCharacter::UpdateTurnView(float DeltaSeconds)
 
 	FRotator View = ViewController->GetControlRotation();
 	View.Yaw += TurnSwing - LastSwing;
-	if (bDriving && GetWorld()->GetTimeSeconds() - LastLookTime > RecenterDelay)
+	if (bDriving && Controls->IsA<ARaftRudder>())
+	{
+		// Sınır dümene geçerken yavaşça daralır, arkasına bakarken geçen oyuncunun görüşü sıçramaz.
+		const float Limit = FMath::Lerp(180.f, HelmLookLimit, FMath::SmoothStep(0.f, ControlSlide, ControlTime));
+		const float Off = FRotator::NormalizeAxis(View.Yaw - TurnSwing - Raft->GetActorRotation().Yaw);
+		View.Yaw += FMath::Clamp(Off, -Limit, Limit) - Off;
+	}
+	// Sal yan giderken bakış burna çekilmez, oyuncu gittiği yöne bakabilsin.
+	if (bDriving && Raft->GetHeadingYaw() == 0.0 && GetWorld()->GetTimeSeconds() - LastLookTime > RecenterDelay)
 	{
 		const float Off = FRotator::NormalizeAxis(View.Yaw - TurnSwing - Raft->GetActorRotation().Yaw);
 		View.Yaw -= Off * (1.f - FMath::Exp(-RecenterRate * DeltaSeconds));
@@ -411,7 +424,16 @@ bool ARaftCharacter::CanJumpInternal_Implementation() const
 
 ARaftSocket* ARaftCharacter::FindSocketInReach() const
 {
-	return FindNearest<ARaftSocket>(*this, InteractReach, [](const ARaftSocket&) { return true; }, [](const ARaftSocket& Socket) { return Socket.GetActorLocation(); });
+	const auto GetPoint = [](const ARaftSocket& Socket) { return Socket.GetActorLocation(); };
+	if (const ARaftModule* Module = Carried.Get())
+	{
+		// Eldeki modülün uyduğu boş yuva, daha yakındaki uymayan yuvadan önce gelir.
+		if (ARaftSocket* Fitting = FindNearest<ARaftSocket>(*this, InteractReach, [Module](const ARaftSocket& Socket) { return !Socket.GetModule() && Socket.Accepts(Module); }, GetPoint))
+		{
+			return Fitting;
+		}
+	}
+	return FindNearest<ARaftSocket>(*this, InteractReach, [](const ARaftSocket&) { return true; }, GetPoint);
 }
 
 ARaftModule* ARaftCharacter::FindModuleInReach() const
@@ -434,11 +456,11 @@ FRaftPromptInfo ARaftCharacter::GetPromptInfo() const
 	{
 		if (Controls->IsA<ARaftRudder>())
 		{
-			Info.Entries.Add({ TEXT("A/D"), TEXT("Dümen") });
+			Info.Entries.Add({ Raft.IsValid() ? Raft->GetSteerKeys() : FString(TEXT("A/D")), TEXT("Dümen") });
 		}
 		if (Raft.IsValid() && Raft->FindModule<ARaftMotor>())
 		{
-			Info.Entries.Add({ TEXT("W/S"), TEXT("İleri / geri") });
+			Info.Entries.Add({ Raft->GetThrottleKeys(), TEXT("İleri / geri") });
 		}
 		if (const ARaftBrake* Brake = Raft.IsValid() ? Raft->FindModule<ARaftBrake>() : nullptr)
 		{
@@ -467,7 +489,7 @@ FRaftPromptInfo ARaftCharacter::GetPromptInfo() const
 		}
 		else if (Socket)
 		{
-			Add(InstallKey, !Socket->LocksModule() ? Name + TEXT(" tak") : PendingGive == Socket ? TEXT("Onayla") : Name + TEXT(" ver"));
+			Add(InstallKey, !Socket->LocksModule() ? GetMountText(*Socket) : PendingGive == Socket ? TEXT("Onayla") : Name + TEXT(" ver"));
 			if (Socket->LocksModule())
 			{
 				const FString Ability = Carried->GetAbilityName();
@@ -530,10 +552,10 @@ FString ARaftCharacter::GetPrompt() const
 
 	if (IsAtControls())
 	{
-		FString Prompt = Controls->IsA<ARaftRudder>() ? TEXT("A/D  Dümen      ") : TEXT("");
+		FString Prompt = Controls->IsA<ARaftRudder>() && Raft.IsValid() ? Raft->GetSteerKeys() + TEXT("  Dümen      ") : FString();
 		if (Raft->FindModule<ARaftMotor>())
 		{
-			Prompt += TEXT("W/S  İleri / geri      ");
+			Prompt += Raft->GetThrottleKeys() + TEXT("  İleri / geri      ");
 		}
 		if (const ARaftBrake* Brake = Raft->FindModule<ARaftBrake>())
 		{
@@ -549,7 +571,7 @@ FString ARaftCharacter::GetPrompt() const
 		const ARaftSocket* Socket = FindSocketInReach();
 		if (Socket && !Socket->GetModule())
 		{
-			const FString Action = !Socket->LocksModule() ? Name + TEXT(" tak") : PendingGive == Socket ? TEXT("Onayla") : Name + TEXT(" ver");
+			const FString Action = !Socket->LocksModule() ? GetMountText(*Socket) : PendingGive == Socket ? FString(TEXT("Onayla")) : Name + TEXT(" ver");
 			Prompt = Socket->Accepts(Carried.Get()) ? Key(InstallKey, Action) : Name + TEXT(" bu yuvaya uymaz      ");
 		}
 		FTransform Place;
@@ -804,6 +826,13 @@ bool ARaftCharacter::Release(ARaftModule& Module)
 		{
 			return false;
 		}
+		if (Socket->GetRaft() && Module.IsA<ARaftMotor>())
+		{
+			// Yuva daha dönüyor olabilir; tuşlar varacağı yöne göre söylenir.
+			const double Yaw = Socket->GetPose().Rotator().Yaw;
+			Notify(Yaw < -45.0 && Yaw > -135.0 ? TEXT("Motor sağda: A ileri, D geri") : FMath::Abs(Yaw) > 135.0 ? TEXT("Motor burunda: S ileri, W geri")
+				: Yaw > 45.0 ? TEXT("Motor solda: D ileri, A geri") : TEXT("Motor kıçta: W ileri, S geri"));
+		}
 	}
 	else
 	{
@@ -1041,7 +1070,25 @@ void ARaftCharacter::InstallModule()
 		PendingGive = Socket;
 		return;
 	}
+	Socket->Prepare(*Carried, GetMountToward());
 	StartHandling(EHandling::Put, *Carried, Socket->GetRootComponent(), FTransform(FVector(0.0, 0.0, ARaftSocket::Height)) * Socket->GetActorTransform(), /*bAtSocket=*/true);
+}
+
+FVector ARaftCharacter::GetMountToward() const
+{
+	return Raft.IsValid() ? FRotator(0.0, GetControlRotation().Yaw - Raft->GetActorRotation().Yaw, 0.0).Vector() : FVector::BackwardVector;
+}
+
+FString ARaftCharacter::GetMountText(const ARaftSocket& Socket) const
+{
+	const FString Text = Carried->GetModuleName() + TEXT(" tak");
+	const AOceanDriftPlank* Under = Socket.GetRaft();
+	if (!Under || !Carried->IsA<ARaftMotor>())
+	{
+		return Text;
+	}
+	const double Yaw = Under->GetSocketPose(Socket.GetRest(), *Carried, GetMountToward()).Rotator().Yaw;
+	return Text + (Yaw < -45.0 && Yaw > -135.0 ? TEXT(" (sağ kenara)") : FMath::Abs(Yaw) > 135.0 ? TEXT(" (buruna)") : Yaw > 45.0 ? TEXT(" (sol kenara)") : TEXT(" (kıça)"));
 }
 
 void ARaftCharacter::ToggleBrake()
@@ -1217,12 +1264,17 @@ void ARaftCharacter::DriveRaft(float DeltaSeconds)
 		return;
 	}
 
+	// Tuş salın gideceği yanı gösterir: motor sağdaysa sal sola gider, yani A ileri, D geri, W/S dümendir.
+	const FVector2D Stick = FVector2D(ControlInput.Y, ControlInput.X).GetRotated(-Raft->GetHeadingYaw());
+	const double Gas = FMath::Abs(Stick.X) > 0.01 ? Stick.X : 0.0;
+	const double Steer = FMath::Abs(Stick.Y) > 0.01 ? Stick.Y : 0.0;
+
 	// Dümen tuş bırakılınca ortaya döner, gaz olduğu yerde kalır.
 	if (ARaftRudder* Rudder = Cast<ARaftRudder>(Controls.Get()))
 	{
-		Rudder->SetSteerAngle(FMath::FInterpConstantTo(Rudder->GetSteerAngle(), ControlInput.X * ARaftRudder::MaxSteerAngle, DeltaSeconds, SteerSpeed));
+		Rudder->SetSteerAngle(FMath::FInterpConstantTo(Rudder->GetSteerAngle(), Steer * ARaftRudder::MaxSteerAngle, DeltaSeconds, SteerSpeed));
 	}
-	else if (ControlInput.X != 0.0 && !Raft->FindModule<ARaftRudder>())
+	else if (Steer != 0.0 && !Raft->FindModule<ARaftRudder>())
 	{
 		Notify(TEXT("Dümen yok, yön veremezsin"));
 	}
@@ -1230,11 +1282,11 @@ void ARaftCharacter::DriveRaft(float DeltaSeconds)
 	{
 		// İleri ile geri arasında kol boşta durur, yoksa salı tam durdurmak zor olur.
 		const float Old = Motor->GetThrottle();
-		const float New = Old + ControlInput.Y * DeltaSeconds / ThrottleTime;
-		bThrottleInNeutral = ControlInput.Y != 0.0 && (bThrottleInNeutral || Old * New < 0.f);
+		const float New = Old + Gas * DeltaSeconds / ThrottleTime;
+		bThrottleInNeutral = Gas != 0.0 && (bThrottleInNeutral || Old * New < 0.f);
 		Motor->SetThrottle(bThrottleInNeutral ? 0.f : New);
 	}
-	else if (ControlInput.Y != 0.0)
+	else if (Gas != 0.0)
 	{
 		Notify(TEXT("Motor yok, gaz veremezsin"));
 	}

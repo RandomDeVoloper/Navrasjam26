@@ -128,9 +128,6 @@ public:
 	/** Oyuncu kumandadayken her karede: ellerin parçadaki yerini günceller. */
 	virtual void UpdateHands(float DeltaSeconds) {}
 
-	/** Yalnızca kendisi için ayrılmış yuvaya takılır. */
-	virtual bool NeedsOwnSocket() const { return false; }
-
 	/** Sökülünce kaybolan yetenek ("yön kontrolü"). Modülü vermeden önce oyuncuya gösterilir. */
 	virtual FString GetAbilityName() const { return FString(); }
 
@@ -153,6 +150,11 @@ public:
 
 	const FRaftGrip& GetGrip() const { return Grip; }
 
+	/** Salda en son takıldığı yuva ve takılırken baktığı kenar (sal uzayında yön). Kapıdan dönünce aynı yere takılır. */
+	const ARaftSocket* GetHome() const { return Home.Get(); }
+	const FVector& GetToward() const { return Toward; }
+	void SetHome(const ARaftSocket* Socket, const FVector& NewToward) { Home = Socket; Toward = NewToward; }
+
 protected:
 	/** Parçaları güncel değerlere göre yerleştirir. */
 	virtual void UpdateParts() {}
@@ -168,6 +170,10 @@ protected:
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Modül")
 	FRaftGrip Grip;
+
+private:
+	TWeakObjectPtr<const ARaftSocket> Home;
+	FVector Toward = FVector::BackwardVector;
 };
 
 /** Dıştan takma motor: bağlantı aparatı, dönen gövde, pervane. Kendi gücüyle çalışır, bataryaya bağlı değildir. */
@@ -189,7 +195,6 @@ public:
 	virtual FVector GetOperatorSpot() const override;
 	virtual double GetOperatorYaw() const override { return -45.0; }
 	virtual FRaftHandle GetHandle(bool bLeft) const override;
-	virtual bool NeedsOwnSocket() const override { return true; }
 	virtual FVector GetRestUp() const override { return FVector::RightVector; }
 
 	/** Gaz: -1 tam geri, 1 tam ileri. */
@@ -264,7 +269,6 @@ public:
 	virtual FVector GetOperatorSpot() const override;
 	virtual FRaftHandle GetHandle(bool bLeft) const override;
 	virtual void UpdateHands(float DeltaSeconds) override;
-	virtual bool NeedsOwnSocket() const override { return true; }
 	virtual FVector GetRestUp() const override { return FVector::LeftVector; }
 
 	/** Dümen açısı (derece). Artı değer ileri giderken salı sağa döndürür; simit ve salın kıçındaki kanat buna uyar. */
@@ -447,6 +451,7 @@ class NAVRASJAM_API ARaftSocket : public AActor
 public:
 	ARaftSocket();
 
+	virtual void BeginPlay() override;
 	virtual void Tick(float DeltaSeconds) override;
 
 	/** Editörde de çalışsın ki modül takılıp sökülünce durum hemen görünsün. */
@@ -456,7 +461,20 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Yuva")
 	ARaftModule* GetModule() const;
 
-	/** Bu modül buraya takılabilir mi? Yuvanın boş olup olmadığına bakmaz. */
+	/** Üstünde durduğu sal; mekanizmadaki yuvada null. */
+	const AOceanDriftPlank* GetRaft() const;
+
+	/** Salda haritaya konduğu yer ve takılan modüle göre duracağı yer. */
+	const FTransform& GetRest() const { return Rest; }
+	const FTransform& GetPose() const { return Pose; }
+
+	/**
+	 * Modül takılmadan önce yuvayı ona göre çevirir: motorda kenara kayar. Toward sal uzayında bakılan yön.
+	 * Modül birkaç saniye içinde takılmazsa yuva yerine döner.
+	 */
+	void Prepare(ARaftModule& Module, const FVector& Toward, bool bInstant = false);
+
+	/** Bu modül buraya takılabilir mi? Saldaki yuvalar her modülü alır. Yuvanın boş olup olmadığına bakmaz. */
 	UFUNCTION(BlueprintPure, Category = "Yuva")
 	bool Accepts(const ARaftModule* Module) const;
 
@@ -468,7 +486,7 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Yuva")
 	bool LocksModule() const { return bLocksModule; }
 
-	/** Yuvanın kabul ettiği modül türü. Boşsa kıçtan sarkmayan her modül olur. */
+	/** Yuvanın kabul ettiği modül türü. Boşsa her modül olur. Saldaki yuvada yalnızca o modülün asıl yeri demektir. */
 	TSubclassOf<ARaftModule> GetAcceptedModule() const { return AcceptedModule; }
 
 	/** Modülü yuvadan ayırır ve döndürür; modül olduğu yerde kalır. */
@@ -485,7 +503,7 @@ protected:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Yuva")
 	TArray<TObjectPtr<UStaticMeshComponent>> Clamps;
 
-	/** Yalnızca bu tür modül takılır. Boşsa kıçtan sarkmayan her modül olur. */
+	/** Mekanizmada: yalnızca bu tür modül takılır. Salda: bu türün asıl yeri, ama her modül takılabilir. Boşsa her modül olur. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Yuva")
 	TSubclassOf<ARaftModule> AcceptedModule;
 
@@ -506,6 +524,15 @@ protected:
 	TArray<TObjectPtr<USoundBase>> RemoveSounds;
 
 private:
+	/** Yuvayı bulunması gereken yere kaydırır. */
+	void Slide(float DeltaSeconds);
+
 	/** 0 = kıskaçlar açık, 1 = kilitli. */
 	float Locked = -1.f;
+
+	/** Yuvanın salda haritaya konduğu yer ve modüle göre duracağı yer. */
+	FTransform Rest;
+	FTransform Pose;
+	TWeakObjectPtr<ARaftModule> Prepared;
+	double PreparedTime = -100.0;
 };
