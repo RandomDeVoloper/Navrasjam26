@@ -13,5 +13,11 @@ public class NAVRASJAM : ModuleRules
 		// AnimationCore: elleri modüle oturtan iki kemikli IK (RaftAnimInstance).
 		// CableComponent: harpunun ipi (RaftHarpoon).
 		PrivateDependencyModuleNames.AddRange(new string[] { "Slate", "SlateCore", "AnimationCore", "CableComponent", "PhysicsCore" });
+
+		// Yalnız geliştirmede: oyunu kare kare videoya yazan RaftFilm.
+		if (Target.Configuration != UnrealTargetConfiguration.Shipping)
+		{
+			PrivateDependencyModuleNames.AddRange(new string[] { "RHI", "RenderCore" });
+		}
 	}
 }

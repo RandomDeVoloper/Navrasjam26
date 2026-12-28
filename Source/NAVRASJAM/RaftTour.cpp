@@ -3,6 +3,7 @@
 //   Raft.Tur          menüden başlar, bütün bölümleri oynar, finalden sonra menüye dönüldüğünü doğrular
 //   Raft.Tur 0..3     önce Ayarlar > Görüntü sayfasından bu kaliteyi seçer
 //   Raft.Tur -1 2..5  hata ararken: önceki bölümler bitmiş sayılır, sal o bölümün başına konur (5 = fener)
+//   Raft.Tur -1 1 duz film kipi: aynı yolu insan gibi bakınarak oynar, Saved/Film/duz.mkv olarak kaydeder ve kapanır (RaftFilm)
 //
 // Tuşlar oyuncununkiyle aynı yoldan gider: menüde Slate'e, oyunda PlayerController'a. Yalnız bakış yönü (fare) doğrudan
 // verilir. Sonuçlar günlüğe "TUR" satırlarıyla, görüntüler ve kare süreleri Saved/Tur klasörüne yazılır.
@@ -32,6 +33,7 @@
 #include "RaftCheckpoint.h"
 #include "FishSchool.h"
 #include "RaftDashHUD.h"
+#include "RaftFilm.h"
 #include "RaftGate.h"
 #include "RaftHarpoon.h"
 #include "RaftModules.h"
@@ -46,9 +48,10 @@ namespace
 	class FRaftTour
 	{
 	public:
-		FRaftTour(int32 InQuality, int32 InSection)
+		FRaftTour(int32 InQuality, int32 InSection, const FString& InFilm)
 			: Quality(InQuality)
 			, Section(InSection)
+			, Film(InFilm)
 		{
 			Folder = FPaths::ProjectSavedDir() / TEXT("Tur");
 			Plan();
@@ -175,6 +178,43 @@ namespace
 			return true;
 		}
 
+		// --- Bakış ---
+
+		bool IsFilm() const { return !Film.IsEmpty(); }
+
+		/** Denemede bakışı hemen çevirir; filmde fareyle bakar gibi hızlanıp yavaşlar. */
+		void Look(const FRotator& Goal)
+		{
+			if (!IsFilm())
+			{
+				Player->SetControlRotation(Goal);
+				return;
+			}
+			const FRotator View = Player->GetControlRotation();
+			const FVector2D Off(FRotator::NormalizeAxis(Goal.Yaw - View.Yaw), FRotator::NormalizeAxis(Goal.Pitch - View.Pitch));
+			constexpr double Stiffness = 5.5;
+			const double Delta = World->GetDeltaSeconds();
+			LookRate += (Off * Stiffness * Stiffness - LookRate * 2.0 * Stiffness) * Delta;
+			LookRate = LookRate.GetClampedToMaxSize(135.0);
+			bLooked = true;
+			Player->SetControlRotation(FRotator(View.Pitch + LookRate.Y * Delta, View.Yaw + LookRate.X * Delta, 0.0));
+		}
+
+		/** Kumandada yol alırken arada bir çevresine bakar. */
+		void Glance(double Width)
+		{
+			if (!IsFilm() || !Hero->IsAtControls())
+			{
+				return;
+			}
+			const double Turn = FMath::Fmod(StepTime + 1.0, 11.0);
+			if (StepTime > 3.0 && Turn > 5.0 && Turn < 9.0)
+			{
+				const double Side = FMath::FloorToInt32((StepTime + 1.0) / 11.0) % 2 ? -1.0 : 1.0;
+				Look(FRotator(-9.0, Raft->GetHeading().Rotation().Yaw + Side * Width, 0.0));
+			}
+		}
+
 		// --- Yürüme ---
 
 		FVector Feet() const { return Hero->GetActorLocation(); }
@@ -189,7 +229,16 @@ namespace
 				Hold(EKeys::SpaceBar, false);
 				return true;
 			}
-			Player->SetControlRotation(FRotator(-15.0, To.Rotation().Yaw, 0.0));
+			const FRotator Goal(IsFilm() ? -11.0 : -15.0, To.Rotation().Yaw, 0.0);
+			Look(Goal);
+			if (IsFilm() && FMath::Abs(FRotator::NormalizeAxis(Goal.Yaw - Player->GetControlRotation().Yaw)) > 50.0)
+			{
+				// İnsan gibi: önce döner, sonra yürür.
+				Hold(EKeys::W, false);
+				WalkCheck = StepTime;
+				WalkSpot = Feet();
+				return false;
+			}
 			Hold(EKeys::W, true);
 			if (StepTime - WalkCheck > 0.7)
 			{
@@ -321,6 +370,7 @@ namespace
 					*FString::JoinBy(Down, TEXT("+"), [](const FKey& Key) { return Key.ToString(); }));
 			}
 			Gas(FMath::Abs(Error) > 70.0 ? 0.7 : Power); // Ters dönük sal akıntıya kapılmadan dönsün: dümen itişle çalışır.
+			Glance(24.0);
 
 			return false;
 		}
@@ -416,14 +466,17 @@ namespace
 			AddTap(EKeys::F, TEXT("F ile sök"));
 			Add(TEXT("sökülsün"), 10.0, [this] { return Hero->GetCarriedModule() && !Hero->IsHandling(); });
 			AddCheck(FString::Printf(TEXT("%s%s elde"), *Gap, Name), [this] { return Hero->GetCarriedModule() && Hero->GetCarriedModule()->IsA<T>(); });
-			// Taşınan modül görüşü kapatıyor mu: üçüncü ve birinci şahıs.
-			Add(TEXT("taşıma görüntüsü"), 1.0, [this] { Shot(TEXT("tasima_3")); return true; });
-			AddWait(0.3);
-			AddTap(EKeys::C, TEXT("C"));
-			AddWait(1.0);
-			Add(TEXT("taşıma görüntüsü"), 1.0, [this] { Shot(TEXT("tasima_1")); return true; });
-			AddWait(0.3);
-			AddTap(EKeys::C, TEXT("C"));
+			if (!IsFilm())
+			{
+				// Taşınan modül görüşü kapatıyor mu: üçüncü ve birinci şahıs.
+				Add(TEXT("taşıma görüntüsü"), 1.0, [this] { Shot(TEXT("tasima_3")); return true; });
+				AddWait(0.3);
+				AddTap(EKeys::C, TEXT("C"));
+				AddWait(1.0);
+				Add(TEXT("taşıma görüntüsü"), 1.0, [this] { Shot(TEXT("tasima_1")); return true; });
+				AddWait(0.3);
+				AddTap(EKeys::C, TEXT("C"));
+			}
 			AddWait(0.6);
 			Add(Gap + TEXT("güvertenin kenarına yürü"), 12.0, [this, Index]
 			{
@@ -437,7 +490,7 @@ namespace
 			});
 			AddCheck(Gap + TEXT("yürüyerek iskeleye geçildi"), [this, Index] { return FVector::Dist2D(Feet(), Gate(Index)->GetSocket()->GetActorLocation()) < 200.0; });
 			AddTap(EKeys::R, TEXT("R: uyarı"));
-			AddWait(0.4);
+			AddWait(IsFilm() ? 1.6 : 0.4);
 			AddCheck(Gap + TEXT("ilk R yalnız uyarır"), [this] { return Hero->IsGivePending() && Hero->GetCarriedModule(); });
 			AddTap(EKeys::R, TEXT("R: ver"));
 			Add(Gap + TEXT("yuvaya yerleşsin"), 12.0, [this, Index] { return Gate(Index)->GetSocket()->GetModule() && !Hero->IsHandling(); });
@@ -469,6 +522,10 @@ namespace
 		/** T'yi basılı tutup kayda döner; kapının ve verilen modülün durumunu karşılaştırır. */
 		void AddCheckpoint(int32 Index)
 		{
+			if (IsFilm())
+			{
+				return;
+			}
 			const FString Gap = FString::Printf(TEXT("L%02d "), Index + 1);
 			Add(Gap + TEXT("T ile kayda dön"), 5.0, [this]
 			{
@@ -510,6 +567,7 @@ namespace
 				{
 					ProgressTime = StepTime;
 				}
+				Glance(38.0);
 				if (StepTime - ProgressTime > 24.0)
 				{
 					++Stuck;
@@ -527,6 +585,12 @@ namespace
 		{
 			Add(TEXT("menü açılsın"), 60.0, [this] { return Hud->GetPhase() == EPhase::Menu && StepTime > 2.0; });
 			Add(TEXT("menü görüntüsü"), 1.0, [this] { Shot(TEXT("menu")); return true; });
+			if (IsFilm())
+			{
+				AddWait(6.0); // Dokular ve gölgeler otursun.
+				Add(TEXT("kayıt"), 1.0, [this] { RaftFilm::Start(*World, FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir() / TEXT("Film")), Film); return true; });
+				AddWait(4.0);
+			}
 			if (Quality >= 0)
 			{
 				PlanVideo();
@@ -590,7 +654,7 @@ namespace
 			FVector Eye;
 			FRotator View;
 			Player->GetPlayerViewPoint(Eye, View);
-			Player->SetControlRotation((Target - Eye).Rotation());
+			Look((Target - Eye).Rotation());
 		}
 
 		/** Salın çevresinde, su üstünde, 9-22 m uzakta tutunacak yer arar. */
@@ -755,6 +819,16 @@ namespace
 			AddCheck(TEXT("harpunla kıyıdan sala geçildi"), [this] { return Raft->IsOnDeck(Feet()); });
 		}
 
+		/** Filmde bakışı değiştirir: birinci şahıs da görünsün. */
+		void AddFirstPerson()
+		{
+			if (IsFilm())
+			{
+				AddTap(EKeys::C, TEXT("C"));
+				AddWait(0.5);
+			}
+		}
+
 		void PlanFirst()
 		{
 			// L01: dümenle kapıya, dümensiz akıntıyla iki bariyerden bitişe.
@@ -770,7 +844,9 @@ namespace
 		{
 			// L02: motoru verir, yan akıntıyı frende bekler.
 			AddHelm();
+			AddFirstPerson();
 			AddDrive(TEXT("L02 havuzu geç"), 120.0, { { -4400.0, -21100.0 }, { -2800.0, -21700.0 }, { -1000.0, -21600.0 }, { 900.0, -21350.0 }, { 2500.0, -20800.0 }, { 4200.0, -19900.0 } }, 0.5, 300.0);
+			AddFirstPerson();
 			AddGive<ARaftMotor>(1, TEXT("motor"));
 			AddDrift(TEXT("L02 kavşağa kadar"), 60.0, [this] { return AtX(9600.0); });
 			Add(TEXT("L02 yan akıntı durana kadar frende"), 60.0, [this]
@@ -906,7 +982,20 @@ namespace
 				return false;
 			}
 			const FStep& Step = Steps[Current];
+			if (IsFilm() && StepTime == 0.0 && Step.Name != TEXT("bekle"))
+			{
+				Say(FString::Printf(TEXT("FİLM kare %d: %s"), RaftFilm::GetFrame(), *Step.Name)); // Kurguda sahne bulmak için.
+			}
+			bLooked = false;
 			const bool bDone = Step.Run();
+			if (IsFilm() && !bLooked)
+			{
+				LookRate *= FMath::Exp(-7.0 * DeltaSeconds); // Fare bırakılınca bakış yumuşakça durur.
+				if (LookRate.Size() > 0.5 && Hud->GetPhase() == EPhase::Playing)
+				{
+					Player->SetControlRotation(Player->GetControlRotation() + FRotator(LookRate.Y * DeltaSeconds, LookRate.X * DeltaSeconds, 0.0));
+				}
+			}
 			StepTime += DeltaSeconds;
 			if (!bDone && StepTime < Step.Limit)
 			{
@@ -970,6 +1059,10 @@ namespace
 		void Shot(const FString& Name)
 		{
 			LastShot = Clock;
+			if (IsFilm())
+			{
+				return;
+			}
 			FScreenshotRequest::RequestScreenshot(Folder / FString::Printf(TEXT("%03d_%s.png"), ++Shots, *Name), /*bInShowUI=*/true, /*bAddFilenameSuffix=*/false);
 		}
 
@@ -989,6 +1082,11 @@ namespace
 			}
 			Say(FString::Printf(TEXT("SONUÇ kalan %d, takılma %d, denize düşme %d, kurtarma dalgası %d, zıplama %d, süre %.0f sn"), Failures, Stuck, Falls, Waves, Jumps, Clock));
 			Say(TEXT("BİTTİ"));
+			if (IsFilm())
+			{
+				RaftFilm::Stop();
+				FPlatformMisc::RequestExit(false);
+			}
 		}
 
 		/** Bu bölüm numarası yalnız harpunu dener. */
@@ -996,6 +1094,9 @@ namespace
 
 		int32 Quality = INDEX_NONE;
 		int32 Section = 1;
+		FString Film;
+		FVector2D LookRate = FVector2D::ZeroVector;
+		bool bLooked = false;
 		FString Folder;
 		FTSTicker::FDelegateHandle Ticker;
 
@@ -1048,7 +1149,7 @@ namespace
 	FAutoConsoleCommand TourCommand(TEXT("Raft.Tur"), TEXT("Oyunu menüden fenere tuşlarla oynar. İsteğe bağlı: menüden seçilecek kalite (0-3)."),
 		FConsoleCommandWithArgsDelegate::CreateLambda([](const TArray<FString>& Args)
 		{
-			Tour = MakeUnique<FRaftTour>(Args.IsEmpty() ? INDEX_NONE : FCString::Atoi(*Args[0]), Args.Num() > 1 ? FCString::Atoi(*Args[1]) : 1);
+			Tour = MakeUnique<FRaftTour>(Args.IsEmpty() ? INDEX_NONE : FCString::Atoi(*Args[0]), Args.Num() > 1 ? FCString::Atoi(*Args[1]) : 1, Args.Num() > 2 ? Args[2] : FString());
 		}));
 }
 
